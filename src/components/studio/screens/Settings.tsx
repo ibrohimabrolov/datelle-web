@@ -1,7 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { api, ApiError, useToday } from "@/lib/api";
+import { BRAND } from "@/config/brand";
+import { api, ApiError } from "@/lib/api";
+import type { Subscription } from "@/lib/studio/subscription";
 import { MONTHS } from "@/lib/dates";
 import { Button } from "../Button";
 import { useDataVersion, dataChanged } from "../data";
@@ -23,6 +25,7 @@ type Details = {
   studio: { id: string; name: string; category: Category; dailyCapacity: number; plan: "founding" | "standard"; trialEndsAt: string | null };
   role: Studio["role"];
   owner: { name: string; username: string | null } | null;
+  subscription: Subscription | null;
 };
 type Member = { userId: string; name: string; username: string | null; role: Studio["role"]; lastSeenAt: string | null; isYou: boolean };
 type Invite = { id: string; expiresAt: string };
@@ -172,7 +175,6 @@ export function SettingsScreen() {
       </>
     );
   const { me, studio } = ctx;
-  const trialEnds = details?.studio.trialEndsAt ?? null;
   const owner = details?.owner;
   const handle = me.user.username ? `@${me.user.username}` : me.user.name;
 
@@ -313,7 +315,7 @@ export function SettingsScreen() {
               </Section>
 
               <Section id="obuna" icon="star" title="Obuna" padded>
-                {details ? <Plan trialEnds={trialEnds} /> : <span className="ds-skeleton" style={{ height: 120 }} />}
+                {details?.subscription ? <Plan sub={details.subscription} studioName={studio.name} /> : <span className="ds-skeleton" style={{ height: 120 }} />}
               </Section>
             </>
           ) : (
@@ -605,37 +607,63 @@ function Rights({ you, small }: { you?: boolean; small?: boolean }) {
   );
 }
 
-/* Obuna card (Figma 595:11841): days left first, then the price after the trial and the yearly deal */
-function Plan({ trialEnds }: { trialEnds: string | null }) {
-  const today = useToday(); // Toshkent calendar day; null during SSR
-  const left = trialEnds && today ? Math.round((Date.parse(trialEnds.slice(0, 10)) - Date.parse(today)) / 86_400_000) : null;
-  if (trialEnds && !today) return <span className="ds-skeleton" style={{ height: 120 }} />;
-  const ended = left !== null && left <= 0;
+/* Obuna card (Figma 595:11841). One card for the four states of the derived subscription:
+   trial (days left + meter), paid (until when; days left only in the last week), expired, comp. */
+function Plan({ sub, studioName }: { sub: Subscription; studioName: string }) {
+  const { tg } = usePanel();
+  const left = sub.daysLeft;
+  const soon = left !== null && left <= 7;
+  const title =
+    sub.state === "expired" ? (sub.everPaid ? "Obuna tugadi" : "Bepul oy tugadi")
+    : sub.state === "trial" ? `${left} kun qoldi`
+    : sub.state === "paid" && soon ? (left === 0 ? "Bugun tugaydi" : `${left} kun qoldi`)
+    : "Standart tarif";
+  const tag: [string, string] =
+    sub.state === "expired" ? ["Tugagan", "due"] : sub.state === "trial" ? ["Bepul oy", "brand"] : ["Faol", "brand"];
+  const body =
+    sub.state === "expired" ? "Maʼlumotlaringiz saqlanadi va hech narsa yopilmaydi. Davom etish uchun obunani uzaytiring."
+    : sub.state === "trial" ? `${dayMonth(sub.endsOn!)}gacha bepul. Keyin ${PRICE_MONTH} soʻm/oy — ${SEATS_INCLUDED} foydalanuvchigacha. Maʼlumotlaringiz hech qachon oʻchmaydi`
+    : sub.state === "paid" ? `${dayMonth(sub.endsOn!)}gacha toʻlangan. ${PRICE_MONTH} soʻm/oy — ${SEATS_INCLUDED} foydalanuvchigacha.`
+    : `${PRICE_MONTH} soʻm/oy — ${SEATS_INCLUDED} foydalanuvchigacha.`;
+  const pay = sub.state === "expired" || soon || sub.state === "trial";
+  const message = `Assalomu alaykum! «${studioName}» uchun Floreal obunasini ${sub.everPaid ? "uzaytirmoqchiman" : "yoqmoqchiman"}.`;
+  const href = `${BRAND.supportUrl}?text=${encodeURIComponent(message)}`;
   return (
     <>
       <div className="ds-plan-title">
-        <p className="ds-h2">{left === null ? "Standart tarif" : ended ? "Bepul oy tugadi" : `${left} kun qoldi`}</p>
-        <span className="ds-tag" data-tone={ended ? "due" : "brand"}>
-          {left === null ? "Faol" : ended ? "Tugagan" : "Bepul oy"}
-        </span>
+        <p className="ds-h2">{title}</p>
+        <span className="ds-tag" data-tone={tag[1]}>{tag[0]}</span>
       </div>
-      <p className="ds-body ds-secondary">
-        {left === null
-          ? `${PRICE_MONTH} soʻm/oy — ${SEATS_INCLUDED} foydalanuvchigacha.`
-          : ended
-            ? "Maʼlumotlaringiz saqlanadi. Davom etish uchun tarifni tanlang."
-            : `${dayMonth(trialEnds!)}gacha bepul. Keyin ${PRICE_MONTH} soʻm/oy — ${SEATS_INCLUDED} foydalanuvchigacha. Maʼlumotlaringiz hech qachon oʻchmaydi`}
-      </p>
-      {left !== null && !ended && (
+      <p className="ds-body ds-secondary">{body}</p>
+      {sub.state === "trial" && left !== null && (
         <div className="ds-meter" role="meter" aria-label="Bepul oy" aria-valuemin={0} aria-valuemax={TRIAL_DAYS} aria-valuenow={Math.min(left, TRIAL_DAYS)} aria-valuetext={`${left} kun qoldi`}>
           <i style={{ width: `${(Math.min(left, TRIAL_DAYS) / TRIAL_DAYS) * 100}%` }} />
         </div>
       )}
       <div className="ds-plan-foot">
         <span className="ds-body">Yillik toʻlovda 2 oy tekin — {PRICE_YEAR} soʻm/yil</span>
-        <a className="ds-btn" data-style="secondary" data-on-card href="/#narxlar" target="_blank" rel="noreferrer">
-          Tarifni tanlash
-        </a>
+        {pay ? (
+          <a
+            className="ds-btn"
+            data-style={sub.state === "expired" ? "primary" : "secondary"}
+            data-on-card
+            href={href}
+            target="_blank"
+            rel="noreferrer"
+            onClick={(e) => {
+              if (tg?.openTelegramLink) {
+                e.preventDefault();
+                tg.openTelegramLink(href);
+              }
+            }}
+          >
+            {sub.everPaid ? "Uzaytirish" : "Obunani yoqish"}
+          </a>
+        ) : (
+          <a className="ds-btn" data-style="secondary" data-on-card href="/#narxlar" target="_blank" rel="noreferrer">
+            Tariflar
+          </a>
+        )}
       </div>
     </>
   );

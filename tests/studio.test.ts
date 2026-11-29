@@ -87,3 +87,35 @@ test("dashboard: compact sums, greeting, nice axis", () => {
   assert.equal(niceMax(48_600_000), 60_000_000);
   assert.equal(niceMax(0), 3);
 });
+
+/* ── subscription (manual billing) ── */
+import { addMonthsISO, deriveSubscription, nextPeriod } from "../src/lib/studio/subscription";
+
+test("subscription: trial, paid, expired, comp — coverage is the later of trial and paid", () => {
+  const t = "2026-11-29";
+  assert.deepEqual(deriveSubscription("2026-12-10", null, t), { state: "trial", trialEndsAt: "2026-12-10", paidUntil: null, endsOn: "2026-12-10", daysLeft: 11, everPaid: false });
+  assert.equal(deriveSubscription("2026-11-29", null, t).state, "trial"); // last free day still covered
+  assert.equal(deriveSubscription("2026-11-28", null, t).state, "expired");
+  assert.equal(deriveSubscription("2026-11-28", null, t).daysLeft, -1);
+  const paid = deriveSubscription("2026-11-01", "2027-01-15", t);
+  assert.equal(paid.state, "paid");
+  assert.equal(paid.endsOn, "2027-01-15");
+  assert.equal(deriveSubscription("2026-12-10", "2026-11-20", t).state, "trial"); // old payment, extended trial
+  const lapsed = deriveSubscription("2026-10-01", "2026-11-20", t);
+  assert.equal(lapsed.state, "expired");
+  assert.equal(lapsed.everPaid, true);
+  assert.equal(deriveSubscription(null, null, t).state, "comp");
+});
+
+test("subscription: months clamp to month end; a new period starts after current coverage", () => {
+  assert.equal(addMonthsISO("2026-01-31", 1), "2026-02-28");
+  assert.equal(addMonthsISO("2028-01-31", 1), "2028-02-29");
+  assert.equal(addMonthsISO("2026-11-15", 12), "2027-11-15");
+  const t = "2026-11-29";
+  // still in trial until 10-dek → paid month starts 11-dek, ends 10-yan
+  assert.deepEqual(nextPeriod({ endsOn: "2026-12-10" }, { months: 1 }, t), { from: "2026-12-11", to: "2027-01-10" });
+  // lapsed → starts today
+  assert.deepEqual(nextPeriod({ endsOn: "2026-11-01" }, { months: 1 }, t), { from: "2026-11-29", to: "2026-12-28" });
+  assert.deepEqual(nextPeriod({ endsOn: null }, { days: 7 }, t), { from: "2026-11-29", to: "2026-12-05" });
+  assert.deepEqual(nextPeriod({ endsOn: "2026-11-29" }, { months: 12 }, t), { from: "2026-11-30", to: "2027-11-29" });
+});

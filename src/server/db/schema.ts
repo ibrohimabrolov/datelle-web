@@ -507,3 +507,31 @@ export const taskStaff = pgTable(
   },
   (t) => [primaryKey({ columns: [t.taskId, t.staffId] }), index("task_staff_staff_idx").on(t.staffId)],
 );
+
+/* ───────────────────────────────────────────────
+   Subscription (manual billing). An admin records a payment; it covers [period_from, period_to].
+   The studio is covered until max(trial_ends_at, max(period_to) of live payments) — derived,
+   never stored, so voiding a payment can't leave a stale date behind.
+   ─────────────────────────────────────────────── */
+export const subscriptionMethod = pgEnum("subscription_method", ["cash", "card", "transfer", "payme", "click"]);
+
+export const subscriptionPayments = pgTable(
+  "subscription_payments",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    studioId: uuid("studio_id").notNull().references(() => studios.id, { onDelete: "cascade" }),
+    amount: bigint("amount", { mode: "number" }).notNull(),
+    periodFrom: date("period_from", { mode: "string" }).notNull(),
+    periodTo: date("period_to", { mode: "string" }).notNull(),
+    method: subscriptionMethod("method").notNull().default("transfer"),
+    paidOn: date("paid_on", { mode: "string" }).notNull(),
+    note: text("note"),
+    createdAt: ts("created_at").notNull().defaultNow(),
+    voidedAt: ts("voided_at"),
+  },
+  (t) => [
+    index("subscription_payments_studio_idx").on(t.studioId, t.periodTo),
+    check("subscription_payments_amount_nonneg", sql`${t.amount} >= 0`),
+    check("subscription_payments_period", sql`${t.periodTo} >= ${t.periodFrom}`),
+  ],
+);

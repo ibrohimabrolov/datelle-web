@@ -3,6 +3,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { and, desc, eq, gt, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import { SITE_URL } from "@/config/site";
+import { loadSubscription } from "../subscriptions";
 import { db, schema } from "../db";
 import { HttpError } from "../http";
 import { audit, type PanelUser, type StudioCtx } from "./auth";
@@ -33,7 +34,9 @@ export async function studioDetails(ctx: StudioCtx) {
     .from(schema.studioMembers)
     .innerJoin(schema.users, eq(schema.users.id, schema.studioMembers.userId))
     .where(and(eq(schema.studioMembers.studioId, ctx.studio.id), eq(schema.studioMembers.role, "owner")));
-  return { studio: s, role: ctx.role, owner: owner ? { name: owner.name ?? "Egasi", username: owner.username } : null };
+  // Only the owner pays, so only the owner sees the money side of the plan
+  const subscription = ctx.role === "owner" ? await loadSubscription(ctx.studio.id) : null;
+  return { studio: s, role: ctx.role, owner: owner ? { name: owner.name ?? "Egasi", username: owner.username } : null, subscription };
 }
 
 export async function patchStudio(ctx: StudioCtx, input: z.infer<typeof studioPatch>) {

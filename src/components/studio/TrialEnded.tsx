@@ -6,17 +6,19 @@ import { api, useToday } from "@/lib/api";
 import { StudioIcon } from "./icons";
 import { Modal } from "./Modal";
 import { usePanel, useStudio } from "./PanelProvider";
+import type { Subscription } from "@/lib/studio/subscription";
 import { PRICE_MONTH, SEATS_INCLUDED } from "./plan";
 
 const KEY = (studioId: string) => `ds-trial-ended:${studioId}`;
 
-/* S6 · Obuna tugadi (Figma 37:11684): the owner sees it once a day after the free month ends.
-   Data stays and nothing is locked (no billing yet) — it's the prompt to pay; payment is arranged by
-   Telegram/phone and the trial date is moved after it. Managers can't pay, so they never see it. */
+/* S6 · Obuna tugadi (Figma 37:11684): the owner sees it once a day after coverage (free month or a
+   paid period) ends. Data stays and nothing is locked — it's the prompt to pay; payment is arranged by
+   Telegram/phone and recorded in /admin/floreal. Managers can't pay, so they never see it. */
 export function TrialEndedGate() {
   const ctx = useStudio();
   const today = useToday();
   const [open, setOpen] = useState(false);
+  const [everPaid, setEverPaid] = useState(false);
   const id = ctx?.studio.id;
   const owner = ctx?.studio.role === "owner";
 
@@ -28,10 +30,12 @@ export function TrialEndedGate() {
     } catch {}
     if (seen === today) return;
     let alive = true;
-    api<{ studio: { trialEndsAt: string | null } }>("/api/panel/studio")
+    api<{ subscription: Subscription | null }>("/api/panel/studio")
       .then((d) => {
-        const ends = d.studio.trialEndsAt?.slice(0, 10);
-        if (alive && ends && ends < today) setOpen(true);
+        if (alive && d.subscription?.state === "expired") {
+          setEverPaid(d.subscription.everPaid);
+          setOpen(true);
+        }
       })
       .catch(() => {});
     return () => {
@@ -46,16 +50,16 @@ export function TrialEndedGate() {
       if (today) localStorage.setItem(KEY(ctx.studio.id), today);
     } catch {}
   };
-  return <TrialEnded studioName={ctx.studio.name} onClose={close} />;
+  return <TrialEnded studioName={ctx.studio.name} everPaid={everPaid} onClose={close} />;
 }
 
-export function TrialEnded({ studioName, onClose }: { studioName: string; onClose(): void }) {
+export function TrialEnded({ studioName, everPaid = false, onClose }: { studioName: string; everPaid?: boolean; onClose(): void }) {
   const { tg } = usePanel();
-  const message = `Assalomu alaykum! «${studioName}» uchun Floreal obunasini yoqmoqchiman.`;
-  const telegram = `${BRAND.telegramUrl}?text=${encodeURIComponent(message)}`;
+  const message = `Assalomu alaykum! «${studioName}» uchun Floreal obunasini ${everPaid ? "uzaytirmoqchiman" : "yoqmoqchiman"}.`;
+  const telegram = `${BRAND.supportUrl}?text=${encodeURIComponent(message)}`;
   return (
     <Modal
-      title="Bepul davr tugadi"
+      title={everPaid ? "Obuna muddati tugadi" : "Bepul davr tugadi"}
       description="Maʼlumotlaringiz saqlanadi. Davom etish uchun obunani yoqing."
       // eslint-disable-next-line @next/next/no-img-element -- static 3D (Figma Illustration · Muddat, 96)
       media={<img src="/studio/3d/muddat.webp" alt="" width={96} height={96} />}
@@ -98,7 +102,7 @@ export function TrialEnded({ studioName, onClose }: { studioName: string; onClos
             }
           }}
         >
-          Obunani yoqish
+          {everPaid ? "Uzaytirish" : "Obunani yoqish"}
         </a>
       </div>
     </Modal>

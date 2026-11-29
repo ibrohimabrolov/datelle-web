@@ -8,6 +8,7 @@ import { callTelegram, TelegramError } from "@/server/telegram/api";
 import { botConfig, cronSecret, panelUrl } from "@/server/telegram/config";
 import { loadDigests } from "@/server/telegram/digests";
 import { fanOutReminders } from "@/server/telegram/reminders";
+import { subscriptionNotices } from "@/server/subscriptions";
 import { botStatus } from "@/server/telegram/setup";
 import { verifySecret } from "@/server/telegram/signature";
 
@@ -36,6 +37,9 @@ export const GET = route(async (req: NextRequest) => {
     (e) => e instanceof TelegramError && e.permanent,
   );
 
-  console.info("[cron:daily]", date, JSON.stringify(result));
-  return json({ ok: true, date, ...result, ms: Date.now() - started });
+  // Owners hear about the end of their plan 3 and 1 days ahead and the day after it lapsed
+  const subscriptions = await subscriptionNotices().catch((e) => ({ error: e instanceof Error ? e.message : String(e) }));
+
+  console.info("[cron:daily]", date, JSON.stringify(result), JSON.stringify(subscriptions));
+  return json({ ok: true, date, ...result, subscriptions, ms: Date.now() - started });
 });

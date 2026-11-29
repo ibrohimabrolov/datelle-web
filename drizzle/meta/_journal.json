@@ -57,6 +57,13 @@
       "when": 1795700238374,
       "tag": "0007_team_schedule",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1795957114688,
+      "tag": "0008_subscriptions",
+      "breakpoints": true
     }
   ]
 }

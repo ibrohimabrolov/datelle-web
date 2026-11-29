@@ -1361,3 +1361,107 @@ describe("jamoa jadvali", () => {
     assert.equal((await owner.req(`/api/panel/schedule/tasks/${t.json.task.id}`)).status, 404);
   });
 });
+
+/* Obuna — admin records payments; panel shows derived coverage; owner gets a Telegram note.
+   Server env: ADMIN_PASSWORD (from .env.local) + TELEGRAM_API_BASE=http://127.0.0.1:3199 */
+describe("obuna", () => {
+  let mock: import("node:http").Server;
+  const sent: { chat_id: number; text: string }[] = [];
+  before(async () => {
+    const http = await import("node:http");
+    mock = http.createServer((req, res) => {
+      let raw = "";
+      req.on("data", (c) => (raw += c));
+      req.on("end", () => {
+        if (req.url?.endsWith("/sendMessage")) sent.push(JSON.parse(raw));
+        res.setHeader("content-type", "application/json");
+        res.end(JSON.stringify({ ok: true, result: { message_id: 1 } }));
+      });
+    });
+    await new Promise<void>((r) => mock.listen(3199, "127.0.0.1", r));
+  });
+  after(() => new Promise<void>((r) => mock.close(() => r())));
+
+  test("trial → payment extends after the trial → void recomputes; manager can't see money; admin-only, CSRF", async () => {
+    const pw = process.env.ADMIN_PASSWORD ?? "";
+    assert.ok(pw, "ADMIN_PASSWORD must be set");
+    const ownerTg = tgId();
+    const owner = new Client();
+    await owner.devLogin(ownerTg, "Obuna Ega");
+    const studioId = (await owner.req("/api/panel/onboarding", { body: { name: "Obuna Studio", category: "dekor", dailyCapacity: 3 } })).json.studio.id;
+    const today = new Date(Date.now() + 5 * 3600_000).toISOString().slice(0, 10);
+
+    const s0 = await owner.req("/api/panel/studio");
+    assert.equal(s0.json.subscription.state, "trial");
+    assert.equal(s0.json.subscription.daysLeft, 30);
+    const trialEnd = s0.json.subscription.endsOn;
+
+    // a manager sees the studio but not the plan
+    const inv = await owner.req("/api/panel/invites", { body: {} });
+    const mgr = new Client();
+    await mgr.devLogin(tgId(), "Menejer");
+    assert.equal((await mgr.req("/api/panel/invites/accept", { body: { token: /(?:inv_|[?&]t=)([A-Za-z0-9_-]+)/.exec(inv.json.link)![1] } })).status, 200);
+    const ms = await mgr.req("/api/panel/studio", { headers: { "x-studio-id": studioId } });
+    assert.equal(ms.status, 200);
+    assert.equal(ms.json.role, "manager");
+    assert.equal(ms.json.subscription, null);
+
+    // admin: guarded
+    assert.equal((await new Client("dt_admin").req("/api/admin/floreal")).status, 401);
+    assert.equal((await owner.req(`/api/admin/floreal/${studioId}/payments`, { body: { amount: 1, months: 1, method: "cash", paidOn: today } })).status, 401);
+    const admin = new Client("dt_admin");
+    assert.equal((await admin.req("/api/admin/login", { body: { password: pw } })).status, 200);
+    const list = await admin.req("/api/admin/floreal");
+    assert.equal(list.status, 200);
+    const row = list.json.studios.find((s: { id: string }) => s.id === studioId);
+    assert.equal(row.subscription.state, "trial");
+    assert.equal(row.owner.name, "Obuna Ega");
+    assert.equal(row.members, 2);
+
+    // validation + CSRF + unknown id
+    assert.equal((await admin.req(`/api/admin/floreal/${studioId}/payments`, { body: { amount: 1, method: "cash", paidOn: today } })).status, 422);
+    assert.equal((await admin.req(`/api/admin/floreal/${studioId}/payments`, { body: { amount: 1, months: 1, days: 3, method: "cash", paidOn: today } })).status, 422);
+    assert.equal((await admin.req(`/api/admin/floreal/${studioId}/payments`, { body: { amount: 1, months: 1, method: "cash", paidOn: "2099-01-01" } })).status, 422);
+    assert.equal((await admin.req(`/api/admin/floreal/${studioId}/payments`, { body: { amount: 1, months: 1, method: "cash", paidOn: today }, origin: "https://evil.example" })).status, 403);
+    assert.equal((await admin.req("/api/admin/floreal/nope")).status, 404);
+
+    // 1 month paid during the trial → starts the day after the trial ends; owner hears about it
+    const p1 = await admin.req(`/api/admin/floreal/${studioId}/payments`, { body: { amount: 299_000, months: 1, method: "transfer", paidOn: today, note: "Click orqali" } });
+    assert.equal(p1.status, 201, JSON.stringify(p1.json));
+    const first = p1.json.payments[0];
+    assert.ok(first.periodFrom > trialEnd);
+    assert.equal(p1.json.studio.subscription.state, "paid");
+    assert.equal(p1.json.studio.plan, "standard");
+    assert.equal(p1.json.studio.subscription.endsOn, first.periodTo);
+    assert.ok(sent.some((m) => m.chat_id === ownerTg && m.text.includes("Toʻlov qabul qilindi")), JSON.stringify(sent));
+
+    // a year on top → chains after the month
+    const p2 = await admin.req(`/api/admin/floreal/${studioId}/payments`, { body: { amount: 2_990_000, months: 12, method: "card", paidOn: today, notify: false } });
+    assert.equal(p2.json.payments[0].periodFrom > first.periodTo, true);
+    const yearEnd = p2.json.studio.subscription.endsOn;
+    assert.equal((await owner.req("/api/panel/studio")).json.subscription.endsOn, yearEnd);
+
+    // void the year → coverage falls back to the month
+    const v = await admin.req(`/api/admin/floreal/${studioId}/payments/${p2.json.payments[0].id}/void`, { body: {} });
+    assert.equal(v.status, 200);
+    assert.equal(v.json.studio.subscription.endsOn, first.periodTo);
+    assert.equal((await admin.req(`/api/admin/floreal/${studioId}/payments/${p2.json.payments[0].id}/void`, { body: {} })).status, 404);
+
+    // trial moved into the past + the month voided → expired, panel says so
+    await admin.req(`/api/admin/floreal/${studioId}/payments/${first.id}/void`, { body: {} });
+    await pool.query("update studios set trial_ends_at = current_date - 3 where id = $1", [studioId]);
+    const ex = await owner.req("/api/panel/studio");
+    assert.equal(ex.json.subscription.state, "expired");
+    assert.equal(ex.json.subscription.everPaid, false);
+
+    // extend the free period
+    const tr = await admin.req(`/api/admin/floreal/${studioId}/trial`, { body: { trialEndsAt: today } });
+    assert.equal(tr.status, 200);
+    assert.equal(tr.json.studio.subscription.state, "trial");
+    assert.equal(tr.json.studio.subscription.daysLeft, 0);
+
+    // audit trail
+    const { rows } = await pool.query("select action from studio_events where studio_id = $1 and entity = 'subscription' order by created_at", [studioId]);
+    assert.deepEqual(rows.map((r) => r.action), ["payment", "payment", "void", "void", "trial"]);
+  });
+});
