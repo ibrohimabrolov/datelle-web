@@ -5,6 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { api } from "@/lib/api";
 import { useDataVersion } from "./data";
+import { StudioAvatar } from "./StudioAvatar";
 import { StudioIcon, type StudioIconName } from "./icons";
 import { FakeDoor } from "./FakeDoor";
 import { PANEL, usePanel, useStudio, type Role } from "./PanelProvider";
@@ -136,9 +137,7 @@ export function Shell({ children }: { children: ReactNode }) {
         </div>
         {studio ? (
           <Link href={SETTINGS.href} className="ds-studiocard">
-            {/* Figma DataDisplay/Avatar Type=studio — default 3D bouquet until logo upload exists */}
-            {/* eslint-disable-next-line @next/next/no-img-element -- static 80px WebP (1.5 KB); next/image adds nothing here */}
-            <img className="ds-avatar" src="/studio/3d/guldasta.webp" alt="" width={40} height={40} />
+            <StudioAvatar logo={studio.logo} />
             <div>
               <strong>{studio.name}</strong>
               <span className="ds-label ds-tertiary">{studio.role === "owner" ? "Egasi" : "Menejer"}</span>

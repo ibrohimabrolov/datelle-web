@@ -4,6 +4,7 @@ import { alias } from "drizzle-orm/pg-core";
 import type { NextRequest } from "next/server";
 import { z } from "zod";
 import { addDays, todayISO } from "@/lib/dates";
+import { fileUrl } from "./files";
 import { db, schema } from "../db";
 import { HttpError, clientIp } from "../http";
 import { limit } from "../ratelimit";
@@ -40,7 +41,11 @@ export async function mePayload(user: Pick<PanelUser, "id">) {
   const studios = await memberships(user.id);
   // No studio left: was this person removed from one recently? (Figma "Kirish yopilgan")
   const removed = studios.length ? null : await recentRemoval(user.id);
-  return { user: { ...u, name: u.name ?? "Foydalanuvchi" }, studios, removed };
+  return {
+    user: { ...u, name: u.name ?? "Foydalanuvchi" },
+    studios: studios.map(({ logoFileId, ...s }) => ({ ...s, logo: fileUrl(logoFileId) })),
+    removed,
+  };
 }
 
 const REMOVAL_WINDOW_DAYS = 30;

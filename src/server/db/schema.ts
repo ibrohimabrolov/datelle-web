@@ -1,7 +1,10 @@
 import { sql } from "drizzle-orm";
 import {
-  bigint, boolean, check, date, index, integer, jsonb, numeric, pgEnum, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid,
+  type AnyPgColumn,
+  bigint, boolean, check, customType, date, index, integer, jsonb, numeric, pgEnum, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid,
 } from "drizzle-orm/pg-core";
+
+const bytea = customType<{ data: Buffer; driverData: Buffer }>({ dataType: () => "bytea" });
 
 /* ───────────────────────────────────────────────
    Floreal — Postgres schema (v1)
@@ -221,6 +224,7 @@ export const studios = pgTable(
     vendorId: uuid("vendor_id").references(() => vendors.id, { onDelete: "set null" }), // future link to the marketplace
     plan: studioPlan("plan").notNull().default("founding"),
     trialEndsAt: date("trial_ends_at", { mode: "string" }),
+    logoFileId: uuid("logo_file_id").references((): AnyPgColumn => files.id, { onDelete: "set null" }),
     createdAt: ts("created_at").notNull().defaultNow(),
     updatedAt: ts("updated_at").notNull().defaultNow(),
   },
@@ -396,6 +400,7 @@ export const expenses = pgTable(
     title: text("title").notNull(), // "Nima uchun": Atirgul, 300 dona
     spentOn: date("spent_on", { mode: "string" }).notNull(),
     paidBy: uuid("paid_by").references(() => users.id, { onDelete: "set null" }), // "Kim toʻladi" — a studio member
+    receiptFileId: uuid("receipt_file_id").references((): AnyPgColumn => files.id, { onDelete: "set null" }), // chek rasmi
     createdBy: uuid("created_by").notNull().references(() => users.id),
     createdAt: ts("created_at").notNull().defaultNow(),
     updatedAt: ts("updated_at").notNull().defaultNow(),
@@ -423,6 +428,7 @@ export const props = pgTable(
     total: integer("total").notNull(),
     repair: integer("repair").notNull().default(0),
     note: text("note"),
+    photoFileId: uuid("photo_file_id").references((): AnyPgColumn => files.id, { onDelete: "set null" }),
     createdBy: uuid("created_by").notNull().references(() => users.id),
     createdAt: ts("created_at").notNull().defaultNow(),
     updatedAt: ts("updated_at").notNull().defaultNow(),
@@ -470,6 +476,12 @@ export const staff = pgTable(
     role: text("role").notNull(), // Bosh dekorator · Florist · Montajchi · Haydovchi · Yordamchi (free text)
     phone: text("phone"),
     telegram: text("telegram"), // username without @
+    /* Bot link (Jamoa jadvali 2-bosqich): the owner shares t.me/<bot>?start=staff_<token>; opening it
+       binds this crew member's Telegram account, so tasks and reminders reach them in the bot. */
+    telegramId: bigint("telegram_id", { mode: "number" }),
+    linkedAt: ts("linked_at"),
+    linkTokenHash: text("link_token_hash").unique(), // sha256; raw token only in the link
+    linkExpiresAt: ts("link_expires_at"),
     createdBy: uuid("created_by").notNull().references(() => users.id),
     createdAt: ts("created_at").notNull().defaultNow(),
     deletedAt: ts("deleted_at"),
@@ -504,6 +516,86 @@ export const taskStaff = pgTable(
     taskId: uuid("task_id").notNull().references(() => tasks.id, { onDelete: "cascade" }),
     staffId: uuid("staff_id").notNull().references(() => staff.id, { onDelete: "cascade" }),
     createdAt: ts("created_at").notNull().defaultNow(),
+    /* Telegram round-trip: sent → Tasdiqladi / Bora olmayman → Bajarildi. A changed time resets it. */
+    notifiedAt: ts("notified_at"),
+    confirmedAt: ts("confirmed_at"),
+    declinedAt: ts("declined_at"),
+    doneAt: ts("done_at"),
   },
   (t) => [primaryKey({ columns: [t.taskId, t.staffId] }), index("task_staff_staff_idx").on(t.staffId)],
+);
+
+/* ───────────────────────────────────────────────
+   Subscription (manual billing). An admin records a payment; it covers [period_from, period_to].
+   The studio is covered until max(trial_ends_at, max(period_to) of live payments) — derived,
+   never stored, so voiding a payment can't leave a stale date behind.
+   ─────────────────────────────────────────────── */
+export const subscriptionMethod = pgEnum("subscription_method", ["cash", "card", "transfer", "payme", "click"]);
+
+export const subscriptionPayments = pgTable(
+  "subscription_payments",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    studioId: uuid("studio_id").notNull().references(() => studios.id, { onDelete: "cascade" }),
+    amount: bigint("amount", { mode: "number" }).notNull(),
+    periodFrom: date("period_from", { mode: "string" }).notNull(),
+    periodTo: date("period_to", { mode: "string" }).notNull(),
+    method: subscriptionMethod("method").notNull().default("transfer"),
+    paidOn: date("paid_on", { mode: "string" }).notNull(),
+    note: text("note"),
+    createdAt: ts("created_at").notNull().defaultNow(),
+    voidedAt: ts("voided_at"),
+  },
+  (t) => [
+    index("subscription_payments_studio_idx").on(t.studioId, t.periodTo),
+    check("subscription_payments_amount_nonneg", sql`${t.amount} >= 0`),
+    check("subscription_payments_period", sql`${t.periodTo} >= ${t.periodFrom}`),
+  ],
+);
+
+/* ───────────────────────────────────────────────
+   Uploaded images (studio logo, expense receipt, prop photo). Bytes live in Postgres on purpose:
+   one place to back up and to move when the database moves to Uzbekistan. Images are resized
+   in the browser first (logo 512 PNG, photos ≤1600 JPEG), so rows stay ~50–300 KB.
+   A file nobody references for a day is purged by the daily cron (replaced logos, abandoned forms).
+   ─────────────────────────────────────────────── */
+export const fileKind = pgEnum("file_kind", ["logo", "receipt", "prop"]);
+
+export const files = pgTable(
+  "files",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    studioId: uuid("studio_id").notNull().references(() => studios.id, { onDelete: "cascade" }),
+    kind: fileKind("kind").notNull(),
+    mime: text("mime").notNull(), // image/png | image/jpeg | image/webp — checked against magic bytes
+    size: integer("size").notNull(),
+    width: integer("width"),
+    height: integer("height"),
+    data: bytea("data").notNull(),
+    createdBy: uuid("created_by").notNull().references(() => users.id),
+    createdAt: ts("created_at").notNull().defaultNow(),
+  },
+  (t) => [index("files_studio_idx").on(t.studioId, t.createdAt), check("files_size", sql`${t.size} > 0 and ${t.size} <= 2097152`)],
+);
+
+/* Rekvizit · yetishmovchilik (Figma 495:10209): how a shortage on a day was solved.
+   swap moves bookings to another item (no row needed); rent and agreed cover `qty` units on `day`,
+   so the shortage shows as solved while covered ≥ missing (more bookings later reopen it). */
+export const propFixKind = pgEnum("prop_fix_kind", ["rent", "agreed"]);
+export const propFixes = pgTable(
+  "prop_fixes",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    studioId: uuid("studio_id").notNull().references(() => studios.id, { onDelete: "cascade" }),
+    propId: uuid("prop_id").notNull().references(() => props.id, { onDelete: "cascade" }),
+    day: date("day", { mode: "string" }).notNull(),
+    kind: propFixKind("kind").notNull(),
+    qty: integer("qty").notNull(),
+    expenseId: uuid("expense_id").references(() => expenses.id, { onDelete: "set null" }), // rent → the Ijara expense
+    note: text("note"),
+    createdBy: uuid("created_by").notNull().references(() => users.id),
+    createdAt: ts("created_at").notNull().defaultNow(),
+    deletedAt: ts("deleted_at"),
+  },
+  (t) => [index("prop_fixes_prop_day_idx").on(t.propId, t.day), check("prop_fixes_qty", sql`${t.qty} > 0`)],
 );

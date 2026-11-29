@@ -3,11 +3,12 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { api, ApiError } from "@/lib/api";
-import { dayLabel, WD_SHORT, weekdayIdx } from "@/lib/dates";
+import { addDays, dayLabel, WD_SHORT, weekdayIdx } from "@/lib/dates";
 import { eventLabel, eventTone } from "@/lib/studio/calendar";
 import { groupThousands } from "@/lib/studio/orders";
 import { initials, kindLabel, LONG_DAY_H, overlaps, span, STAFF_ROLES, TASK_KINDS, toMin, type TaskKind } from "@/lib/studio/team";
 import { Button } from "./Button";
+import { dataChanged } from "./data";
 import { Field, formatPhone, PhoneInput } from "./Fields";
 import { StudioIcon } from "./icons";
 import { ConfirmDialog, Menu, Modal } from "./Modal";
@@ -20,8 +21,18 @@ type OrderOpt = { id: string; client: string; venue: string | null; date: string
 type TaskFull = {
   id: string; orderId: string | null; kind: TaskKind; day: string; startsAt: string; endsAt: string | null; place: string | null; note: string | null;
   order: { client: string; venue: string | null; eventType: string; date: string; total: number; balance: number } | null;
-  staff: { id: string; name: string; role: string }[];
+  staff: { id: string; name: string; role: string; linked: boolean; status: CrewStatus }[];
   props: { name: string; code: string; qty: number }[];
+};
+type CrewStatus = "done" | "confirmed" | "declined" | "sent" | "new" | "unlinked";
+/* Figma vazifa paneli pills: Tasdiqladi (brand) · Koʻrmadi (neutral) — plus the states around them */
+const STATUS: Record<CrewStatus, [string, string]> = {
+  done: ["Bajarildi", "brand"],
+  confirmed: ["Tasdiqladi", "brand"],
+  declined: ["Bora olmaydi", "due"],
+  sent: ["Koʻrmadi", "neutral"],
+  new: ["Yuborilmagan", "neutral"],
+  unlinked: ["Ulanmagan", "neutral"],
 };
 
 /* ── Xodim qoʻshish / tahrirlash (not drawn in Figma; Toʻlov modal pattern) ── */
@@ -108,6 +119,7 @@ export function TaskForm({ taskId, presetStaff, staff, onClose, onSaved }: { tas
   const [endsAt, setEndsAt] = useState("");
   const [place, setPlace] = useState("");
   const [picked, setPicked] = useState<string[]>(presetStaff ?? []);
+  const [notify, setNotify] = useState(true);
   const [busyWeek, setBusyWeek] = useState<Task[]>([]);
   const [busy, setBusy] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -166,7 +178,7 @@ export function TaskForm({ taskId, presetStaff, staff, onClose, onSaved }: { tas
           setBusy(true);
           setErr(null);
           setErrors({});
-          const payload = { orderId: orderId || null, kind, day, startsAt, endsAt: endsAt || null, place: place || null, staffIds: picked };
+          const payload = { orderId: orderId || null, kind, day, startsAt, endsAt: endsAt || null, place: place || null, staffIds: picked, notify };
           try {
             const r = taskId
               ? await api<{ task: TaskFull }>(`/api/panel/schedule/tasks/${taskId}`, { method: "PATCH", body: payload })
@@ -288,6 +300,20 @@ export function TaskForm({ taskId, presetStaff, staff, onClose, onSaved }: { tas
           })}
         </section>
 
+        {staff.some((x) => x.linked) && (
+          <div className="ds-jj-notify">
+            <span>
+              <span className="ds-body-strong" id="jj-notify">
+                Telegram orqali xabar berish
+              </span>
+              <span className="ds-body-sm ds-secondary" id="jj-notify-sub">
+                {day ? `Hozir va ${dShort(addDays(day, -1))} soat 20:00 da eslatma` : "Hozir va oldingi kuni 20:00 da eslatma"}
+              </span>
+            </span>
+            <button type="button" role="switch" aria-checked={notify} aria-labelledby="jj-notify" aria-describedby="jj-notify-sub" className="ds-switch" onClick={() => setNotify((v) => !v)} />
+          </div>
+        )}
+
         {err && (
           <p className="ds-alert" role="alert">
             {err}
@@ -308,13 +334,14 @@ export function TaskForm({ taskId, presetStaff, staff, onClose, onSaved }: { tas
 
 /* ── S8 · Jamoa jadvali · vazifa paneli (496:10967) ── */
 export function TaskPanel({ id, onClose, open, toast, onRemoved }: { id: string; onClose(): void; open(l: Layer): void; toast(t: ToastMsg): void; onRemoved(): void }) {
-  const [t, setT] = useState<TaskFull | null>(null);
+  const [t, setTask] = useState<TaskFull | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [confirm, setConfirm] = useState(false);
+  const [reminding, setReminding] = useState(false);
   useEffect(() => {
     let alive = true;
     api<{ task: TaskFull }>(`/api/panel/schedule/tasks/${id}`)
-      .then((r) => alive && setT(r.task))
+      .then((r) => alive && setTask(r.task))
       .catch((e) => alive && setError(e instanceof ApiError ? e.message : "Yuklab boʻlmadi"));
     return () => {
       alive = false;
@@ -390,6 +417,9 @@ export function TaskPanel({ id, onClose, open, toast, onRemoved }: { id: string;
                   <span>{s.name}</span>
                   <span>{s.role}</span>
                 </span>
+                <span className="ds-tag" data-tone={STATUS[s.status][1]}>
+                  {STATUS[s.status][0]}
+                </span>
               </button>
             ))}
           </section>
@@ -422,20 +452,42 @@ export function TaskPanel({ id, onClose, open, toast, onRemoved }: { id: string;
           )}
           <div className="ds-sticky-foot">
             <div className="ds-two">
-              <Button
-                variant="secondary"
-                size="l"
-                onClick={async () => {
-                  try {
-                    await navigator.clipboard.writeText(message);
-                    toast({ id: Date.now(), text: "Eslatma matni nusxalandi — jamoa chatiga yuboring" });
-                  } catch {
-                    toast({ id: Date.now(), text: "Nusxalab boʻlmadi" });
-                  }
-                }}
-              >
-                Eslatma nusxalash
-              </Button>
+              {t.staff.some((x) => x.linked) ? (
+                <Button
+                  variant="secondary"
+                  size="l"
+                  loading={reminding}
+                  onClick={async () => {
+                    setReminding(true);
+                    try {
+                      const r = await api<{ sent: number; linked: number; task: TaskFull }>(`/api/panel/schedule/tasks/${id}/remind`, { body: {} });
+                      setTask(r.task);
+                      toast({ id: Date.now(), text: r.sent ? `Eslatma yuborildi · ${r.sent} kishi` : "Hamma javob bergan — yuboriladigan odam yoʻq" });
+                    } catch (e) {
+                      toast({ id: Date.now(), text: e instanceof ApiError ? e.message : "Yuborib boʻlmadi" });
+                    } finally {
+                      setReminding(false);
+                    }
+                  }}
+                >
+                  Eslatma yuborish
+                </Button>
+              ) : (
+                <Button
+                  variant="secondary"
+                  size="l"
+                  onClick={async () => {
+                    try {
+                      await navigator.clipboard.writeText(message);
+                      toast({ id: Date.now(), text: "Eslatma matni nusxalandi — jamoa chatiga yuboring" });
+                    } catch {
+                      toast({ id: Date.now(), text: "Nusxalab boʻlmadi" });
+                    }
+                  }}
+                >
+                  Eslatma nusxalash
+                </Button>
+              )}
               <Button size="l" onClick={() => open({ kind: "task-edit", id })} data-autofocus>
                 Tahrirlash
               </Button>
@@ -499,6 +551,7 @@ export function StaffPanel({ id, week, onClose, open, onRemoved }: { id: string;
           )}
         </div>
       )}
+      <CrewTelegram staff={s} />
       <div className="ds-rk-stats">
         <div>
           <b>{mine.length}</b>
@@ -570,5 +623,91 @@ export function StaffPanel({ id, week, onClose, open, onRemoved }: { id: string;
         />
       )}
     </Overlay>
+  );
+}
+
+/* Crew member ↔ bot (2-bosqich): a one-time link they open in Telegram; then tasks arrive there */
+function CrewTelegram({ staff }: { staff: Staff }) {
+  const [link, setLink] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<string | null>(null);
+  const first = staff.name.split(" ")[0];
+  if (staff.linked)
+    return (
+      <div className="ds-jj-tg" data-on>
+        <span className="ds-jj-tg-ic" aria-hidden>
+          <StudioIcon name="send" variant="Filled" size={18} />
+        </span>
+        <span className="ds-jj-tg-text">
+          <b>Telegram ulangan</b>
+          <span>Vazifalar va kechki eslatma botga boradi</span>
+        </span>
+        <Button
+          variant="ghost"
+          loading={busy}
+          onClick={async () => {
+            setBusy(true);
+            try {
+              await api(`/api/panel/schedule/staff/${staff.id}/link`, { method: "DELETE", body: {} });
+              dataChanged();
+            } finally {
+              setBusy(false);
+            }
+          }}
+        >
+          Uzish
+        </Button>
+      </div>
+    );
+  const share = link ? `https://t.me/share/url?url=${encodeURIComponent(link)}&text=${encodeURIComponent(`${first}, vazifalaringiz shu bot orqali keladi — linkni oching:`)}` : "";
+  return (
+    <div className="ds-jj-tg">
+      <span className="ds-jj-tg-ic" aria-hidden>
+        <StudioIcon name="send" variant="Line" size={18} />
+      </span>
+      <span className="ds-jj-tg-text">
+        <b>{link ? "Linkni xodimga yuboring" : "Telegram ulanmagan"}</b>
+        <span>{link ? "Bir martalik · 7 kun. Xodim ochsa, bot ulanadi" : `${first} vazifalarni botda olib, «Tasdiqlayman» bossin`}</span>
+        {msg && <span role="status">{msg}</span>}
+      </span>
+      {link ? (
+        <span className="ds-row-actions">
+          <Button
+            variant="ghost"
+            onClick={async () => {
+              try {
+                await navigator.clipboard.writeText(link);
+                setMsg("Nusxalandi");
+              } catch {
+                setMsg(link);
+              }
+            }}
+          >
+            Nusxalash
+          </Button>
+          <a className="ds-btn" data-style="secondary" href={share} target="_blank" rel="noreferrer">
+            <span>Yuborish</span>
+          </a>
+        </span>
+      ) : (
+        <Button
+          variant="secondary"
+          loading={busy}
+          onClick={async () => {
+            setBusy(true);
+            setMsg(null);
+            try {
+              setLink((await api<{ link: string }>(`/api/panel/schedule/staff/${staff.id}/link`, { body: {} })).link);
+            } catch (e) {
+              setMsg(e instanceof ApiError ? e.message : "Link yaratib boʻlmadi");
+            } finally {
+              setBusy(false);
+            }
+          }}
+        >
+          Ulash
+        </Button>
+      )}
+    </div>
   );
 }

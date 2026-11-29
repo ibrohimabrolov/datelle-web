@@ -9,6 +9,7 @@ import { TextField } from "@/components/ui/Form";
 import { Button } from "@/components/ui/Button";
 
 const NAV = [
+  { href: "/admin/floreal", label: "Floreal obuna" },
   { href: "/admin", label: "Umumiy" },
   { href: "/admin/sorovlar", label: "Soʻrovlar" },
   { href: "/admin/studiyalar", label: "Studiyalar" },

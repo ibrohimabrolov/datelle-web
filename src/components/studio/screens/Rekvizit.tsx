@@ -13,9 +13,10 @@ import { PropDetail, PropForm, ReturnPanel } from "../PropForms";
 import { Illustration, StateBlock } from "../StateBlock";
 import { useStudio } from "../PanelProvider";
 import { SettingsLink } from "../Shell";
+import { ShortagePanel } from "../Shortage";
 import { Toast, type ToastMsg } from "../Toast";
 
-export type PropItem = { id: string; name: string; code: string; category: PropCategory; note: string | null; total: number; repair: number; out: number; overdue: number; stock: number; state: PropState };
+export type PropItem = { id: string; name: string; code: string; category: PropCategory; note: string | null; photo: { id: string; url: string } | null; total: number; repair: number; out: number; overdue: number; stock: number; state: PropState };
 type Group = { orderId: string; client: string; venue: string | null; eventType: string; date: string; overdue: boolean; lines: { name: string; qty: number }[] };
 type Shortage = { date: string; need: number; have: number; missing: number; orders: number; propId: string; name: string };
 type Overview = {
@@ -34,6 +35,20 @@ const daysBetween = (a: string, b: string) => Math.round((Date.parse(b) - Date.p
 export const STATE_LABEL: Record<PropState, string> = { qaytmagan: "Qaytmagan", kam: "Kam qoldi", tadbirda: "Tadbirda", tamirda: "Taʼmirda", omborda: "Omborda" };
 export const catIcon = (c: string) => propCategory(c).icon as StudioIconName;
 
+/* Item tile: its photo when there is one, otherwise the category icon */
+export function PropThumb({ item, size }: { item: Pick<PropItem, "category" | "photo">; size?: "l" }) {
+  return (
+    <span className="ds-rk-ic" data-size={size} aria-hidden>
+      {item.photo ? (
+        // eslint-disable-next-line @next/next/no-img-element -- private, session-gated image
+        <img src={item.photo.url} alt="" loading="lazy" />
+      ) : (
+        <StudioIcon name={catIcon(item.category)} variant="Filled" size={size === "l" ? 24 : 20} />
+      )}
+    </span>
+  );
+}
+
 /* Figma 08 · Rekvizit (S7, 487:8713) — owner and manager */
 export function RekvizitScreen() {
   const ctx = useStudio();
@@ -43,7 +58,9 @@ export function RekvizitScreen() {
   const [nonce, setNonce] = useState(0);
   const [cat, setCat] = useState<PropCategory | null>(null);
   const [q, setQ] = useState("");
-  const [layer, setLayer] = useState<{ kind: "new" } | { kind: "edit"; item: PropItem } | { kind: "item"; id: string; book?: boolean } | { kind: "return"; orderId: string } | null>(null);
+  const [layer, setLayer] = useState<
+    { kind: "new" } | { kind: "edit"; item: PropItem } | { kind: "item"; id: string; book?: boolean } | { kind: "return"; orderId: string } | { kind: "shortage"; propId: string; date: string } | null
+  >(null);
   const [toast, setToast] = useState<ToastMsg | null>(null);
 
   useEffect(() => {
@@ -140,9 +157,7 @@ export function RekvizitScreen() {
                       >
                         <td>
                           <span className="ds-cell-person">
-                            <span className="ds-rk-ic" aria-hidden>
-                              <StudioIcon name={catIcon(i.category)} variant="Filled" size={20} />
-                            </span>
+                            <PropThumb item={i} />
                             <span>
                               <span className="ds-cell-main">{i.name}</span>
                               <span className="ds-cell-sub">
@@ -169,7 +184,7 @@ export function RekvizitScreen() {
                 </div>
               )}
             </section>
-            <Today data={data} onItem={(id) => setLayer({ kind: "item", id })} onReturn={(orderId) => setLayer({ kind: "return", orderId })} />
+            <Today data={data} onShortage={(propId, date) => setLayer({ kind: "shortage", propId, date })} onReturn={(orderId) => setLayer({ kind: "return", orderId })} />
           </div>
         </>
       )}
@@ -196,7 +211,20 @@ export function RekvizitScreen() {
           onClose={() => setLayer(null)}
           onEdit={(p) => setLayer({ kind: "edit", item: p })}
           onReturn={(orderId) => setLayer({ kind: "return", orderId })}
+          onShortage={(date) => setLayer({ kind: "shortage", propId: layer.id, date })}
           toast={setToast}
+        />
+      )}
+      {layer?.kind === "shortage" && (
+        <ShortagePanel
+          propId={layer.propId}
+          date={layer.date}
+          onClose={() => setLayer(null)}
+          onOpenItem={(id) => setLayer({ kind: "item", id })}
+          onDone={(text) => {
+            dataChanged();
+            setToast({ id: Date.now(), text });
+          }}
         />
       )}
       {layer?.kind === "return" && (
@@ -326,7 +354,7 @@ function Tile({ icon, title, value, tone, empty, hint, children }: { icon: Studi
 }
 
 /* ── Bugun · 12-may: nearest shortage, what leaves today, what is due back ── */
-function Today({ data, onItem, onReturn }: { data: Overview; onItem(id: string): void; onReturn(orderId: string): void }) {
+function Today({ data, onShortage, onReturn }: { data: Overview; onShortage(propId: string, date: string): void; onReturn(orderId: string): void }) {
   const n = data.kpi.next;
   const sum = (g: Group[]) => g.reduce((s, x) => s + x.lines.reduce((t, l) => t + l.qty, 0), 0);
   return (
@@ -336,7 +364,7 @@ function Today({ data, onItem, onReturn }: { data: Overview; onItem(id: string):
         <Link href="/panel/kalendar">Kalendar</Link>
       </div>
       {n && (
-        <button type="button" className="ds-alert ds-rk-alert" data-tone="warning" onClick={() => onItem(n.propId)}>
+        <button type="button" className="ds-alert ds-rk-alert" data-tone="warning" onClick={() => onShortage(n.propId, n.date)}>
           <span className="ds-alert-icon ds-rk-tri" aria-hidden>
             <StudioIcon name="alert-triangle" variant="Filled" size={20} />
           </span>

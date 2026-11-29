@@ -2,7 +2,8 @@ import "server-only";
 import { z } from "zod";
 import { DOC_LANGS, type DocLang } from "@/lib/studio/clientDocs";
 import { todayISO } from "@/lib/dates";
-import { db } from "../db";
+import { eq } from "drizzle-orm";
+import { db, schema } from "../db";
 import { HttpError } from "../http";
 import { renderSmeta, smetaFileName } from "../pdf/smeta";
 import { callTelegramFile, TelegramError } from "../telegram/api";
@@ -20,9 +21,15 @@ export const remindSchema = z.object({ channel: z.enum(["telegram", "sms", "copy
 
 export async function buildSmeta(ctx: StudioCtx, orderId: string, lang: DocLang) {
   const o = await getOrder(ctx, orderId);
+  const [logo] = await db
+    .select({ mime: schema.files.mime, data: schema.files.data })
+    .from(schema.studios)
+    .innerJoin(schema.files, eq(schema.files.id, schema.studios.logoFileId))
+    .where(eq(schema.studios.id, ctx.studio.id));
   const bytes = await renderSmeta(
     {
       studio: ctx.studio.name,
+      logo: logo ? { mime: logo.mime, data: new Uint8Array(logo.data) } : null,
       contact: ctx.user.username ? `@${ctx.user.username}` : null,
       code: o.code,
       issued: todayISO(),

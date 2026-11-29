@@ -1,12 +1,15 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { api, ApiError, useToday } from "@/lib/api";
+import { BRAND } from "@/config/brand";
+import { api, ApiError } from "@/lib/api";
+import type { Subscription } from "@/lib/studio/subscription";
 import { MONTHS } from "@/lib/dates";
 import { Button } from "../Button";
 import { useDataVersion, dataChanged } from "../data";
-import { FakeDoor } from "../FakeDoor";
 import { StudioIcon, type StudioIconName } from "../icons";
+import { StudioAvatar } from "../StudioAvatar";
+import { ACCEPT, uploadImage } from "../upload";
 import { ConfirmDialog, Menu, Modal } from "../Modal";
 import { usePanel, useStudio, type Me, type Studio } from "../PanelProvider";
 import { PageHead } from "../Shell";
@@ -23,10 +26,11 @@ type Details = {
   studio: { id: string; name: string; category: Category; dailyCapacity: number; plan: "founding" | "standard"; trialEndsAt: string | null };
   role: Studio["role"];
   owner: { name: string; username: string | null } | null;
+  subscription: Subscription | null;
 };
 type Member = { userId: string; name: string; username: string | null; role: Studio["role"]; lastSeenAt: string | null; isYou: boolean };
 type Invite = { id: string; expiresAt: string };
-type Layer = { kind: "name" } | { kind: "category" } | { kind: "logo" } | { kind: "invite" } | { kind: "remove"; member: Member } | { kind: "leave" } | null;
+type Layer = { kind: "name" } | { kind: "category" } | { kind: "invite" } | { kind: "remove"; member: Member } | { kind: "leave" } | null;
 
 export const initials = (name: string) =>
   name
@@ -78,7 +82,6 @@ export function SettingsScreen() {
   const [layer, setLayer] = useState<Layer>(null);
   const [toast, setToast] = useState<ToastMsg | null>(null);
   const [leaving, setLeaving] = useState(false);
-  const [logoVoted, setLogoVoted] = useState(false);
   const say = useCallback((text: string) => setToast({ id: Date.now(), text }), []);
 
   const studioId = ctx?.studio.id;
@@ -90,7 +93,6 @@ export function SettingsScreen() {
     if (isOwner) {
       jobs.push(api<{ members: Member[] }>("/api/panel/members").then((r) => alive && setMembers(r.members)));
       jobs.push(api<{ invites: Invite[] }>("/api/panel/invites").then((r) => alive && setInvites(r.invites)));
-      jobs.push(api<{ features: string[] }>("/api/panel/interest").then((r) => alive && setLogoVoted(r.features.includes("logo"))));
     }
     Promise.all(jobs).catch((e) => alive && say(e instanceof ApiError ? e.message : "Yuklab boʻlmadi"));
     return () => {
@@ -172,7 +174,6 @@ export function SettingsScreen() {
       </>
     );
   const { me, studio } = ctx;
-  const trialEnds = details?.studio.trialEndsAt ?? null;
   const owner = details?.owner;
   const handle = me.user.username ? `@${me.user.username}` : me.user.name;
 
@@ -194,7 +195,7 @@ export function SettingsScreen() {
               <div role="radiogroup" aria-label="Faol studiya">
                 {me.studios.map((s) => (
                   <button key={s.id} type="button" role="radio" aria-checked={s.id === studio.id} className="ds-row ds-row-button" onClick={() => s.id !== studio.id && switchStudio(s.id)}>
-                    <StudioAvatar />
+                    <StudioAvatar logo={s.logo} />
                     <span className="ds-row-text">
                       <span className="ds-row-title">{s.name}</span>
                       <span className="ds-row-sub">{s.role === "owner" ? "Egasi" : "Menejer"}</span>
@@ -209,9 +210,7 @@ export function SettingsScreen() {
           {isOwner ? (
             <>
               <Section id="umumiy" icon="briefcase" title="Umumiy">
-                <Row label="Logo" helper={logoVoted ? "Logo yuklash tez orada — soʻrovingiz qabul qilingan" : "PNG yoki JPG, kamida 256×256. Sidebar va smetada chiqadi"} action={<Button variant="secondary" data-on-card onClick={() => setLayer({ kind: "logo" })}>Yuklash</Button>}>
-                  <StudioAvatar />
-                </Row>
+                <LogoRow logo={studio.logo} onChange={refreshMe} say={say} />
                 <Row label="Nomi" action={<Button variant="ghost" onClick={() => setLayer({ kind: "name" })} aria-label="Nomini oʻzgartirish">Oʻzgartirish</Button>}>
                   {studio.name}
                 </Row>
@@ -313,13 +312,13 @@ export function SettingsScreen() {
               </Section>
 
               <Section id="obuna" icon="star" title="Obuna" padded>
-                {details ? <Plan trialEnds={trialEnds} /> : <span className="ds-skeleton" style={{ height: 120 }} />}
+                {details?.subscription ? <Plan sub={details.subscription} studioName={studio.name} /> : <span className="ds-skeleton" style={{ height: 120 }} />}
               </Section>
             </>
           ) : (
             <Section id="studiya" icon="briefcase" title="Studiya">
               <div className="ds-row">
-                <StudioAvatar />
+                <StudioAvatar logo={studio.logo} />
                 <span className="ds-row-text">
                   <span className="ds-row-title">{studio.name}</span>
                   <span className="ds-row-sub">{owner ? `Egasi: ${owner.name}${owner.username ? ` · @${owner.username}` : ""}` : " "}</span>
@@ -403,20 +402,6 @@ export function SettingsScreen() {
             await patchStudio({ category });
             setLayer(null);
             say("Saqlandi");
-          }}
-        />
-      )}
-      {layer?.kind === "logo" && (
-        <FakeDoor
-          title="Studiya logosi"
-          text="Oʻz logongizni yuklang — u sidebar, smeta PDF va mijozga yuboriladigan hujjatlarda chiqadi. Hozircha standart rasm turibdi. Sizga kerakmi?"
-          voted={logoVoted}
-          onClose={() => setLayer(null)}
-          onVote={async () => {
-            await api("/api/panel/interest", { body: { feature: "logo" } });
-            setLogoVoted(true);
-            setLayer(null);
-            say("Rahmat — tayyor boʻlganda xabar beramiz");
           }}
         />
       )}
@@ -579,9 +564,60 @@ function Row({ label, labelId, helper, action, wide, children }: { label: string
   );
 }
 
-function StudioAvatar() {
-  // eslint-disable-next-line @next/next/no-img-element -- static 80px WebP; Figma Avatar Type=studio until logo upload exists
-  return <img className="ds-avatar" src="/studio/3d/guldasta.webp" alt="" width={40} height={40} />;
+
+/* Logo (Figma 595:11545): upload → resized in the browser → saved at once; the sidebar follows */
+function LogoRow({ logo, onChange, say }: { logo: string | null; onChange(): Promise<void>; say(t: string): void }) {
+  const input = useRef<HTMLInputElement>(null);
+  const [busy, setBusy] = useState<"up" | "rm" | null>(null);
+  async function pick(file: File | undefined) {
+    if (!file) return;
+    setBusy("up");
+    try {
+      const up = await uploadImage(file, "logo");
+      if (up.width !== null && up.height !== null && Math.min(up.width, up.height) < 128) say("Rasm kichik — logo xira chiqishi mumkin");
+      await api("/api/panel/studio/logo", { method: "PUT", body: { fileId: up.id } });
+      await onChange();
+      say("Logo yangilandi");
+    } catch (e) {
+      say(e instanceof ApiError ? e.message : "Logo yuklanmadi");
+    } finally {
+      setBusy(null);
+      if (input.current) input.current.value = "";
+    }
+  }
+  async function remove() {
+    setBusy("rm");
+    try {
+      await api("/api/panel/studio/logo", { method: "PUT", body: { fileId: null } });
+      await onChange();
+      say("Logo olib tashlandi");
+    } catch (e) {
+      say(e instanceof ApiError ? e.message : "Olib tashlab boʻlmadi");
+    } finally {
+      setBusy(null);
+    }
+  }
+  return (
+    <Row
+      label="Logo"
+      helper="PNG yoki JPG, kamida 256×256. Sidebar va smetada chiqadi"
+      action={
+        <span className="ds-row-actions">
+          {logo && (
+            <Button variant="ghost" onClick={remove} disabled={!!busy} aria-label="Logoni olib tashlash">
+              Olib tashlash
+            </Button>
+          )}
+          <Button variant="secondary" data-on-card onClick={() => input.current?.click()} disabled={!!busy} aria-busy={busy === "up"}>
+            {busy === "up" ? "Yuklanmoqda…" : logo ? "Almashtirish" : "Yuklash"}
+          </Button>
+          <input ref={input} type="file" accept={ACCEPT} hidden onChange={(e) => pick(e.target.files?.[0])} aria-label="Logo fayli" />
+        </span>
+      }
+    >
+      <StudioAvatar logo={logo} />
+    </Row>
+  );
 }
 
 /* What a manager can do (Sozlamalar · menejer, Menejer qoʻshish) */
@@ -605,37 +641,63 @@ function Rights({ you, small }: { you?: boolean; small?: boolean }) {
   );
 }
 
-/* Obuna card (Figma 595:11841): days left first, then the price after the trial and the yearly deal */
-function Plan({ trialEnds }: { trialEnds: string | null }) {
-  const today = useToday(); // Toshkent calendar day; null during SSR
-  const left = trialEnds && today ? Math.round((Date.parse(trialEnds.slice(0, 10)) - Date.parse(today)) / 86_400_000) : null;
-  if (trialEnds && !today) return <span className="ds-skeleton" style={{ height: 120 }} />;
-  const ended = left !== null && left <= 0;
+/* Obuna card (Figma 595:11841). One card for the four states of the derived subscription:
+   trial (days left + meter), paid (until when; days left only in the last week), expired, comp. */
+function Plan({ sub, studioName }: { sub: Subscription; studioName: string }) {
+  const { tg } = usePanel();
+  const left = sub.daysLeft;
+  const soon = left !== null && left <= 7;
+  const title =
+    sub.state === "expired" ? (sub.everPaid ? "Obuna tugadi" : "Bepul oy tugadi")
+    : sub.state === "trial" ? `${left} kun qoldi`
+    : sub.state === "paid" && soon ? (left === 0 ? "Bugun tugaydi" : `${left} kun qoldi`)
+    : "Standart tarif";
+  const tag: [string, string] =
+    sub.state === "expired" ? ["Tugagan", "due"] : sub.state === "trial" ? ["Bepul oy", "brand"] : ["Faol", "brand"];
+  const body =
+    sub.state === "expired" ? "Maʼlumotlaringiz saqlanadi va hech narsa yopilmaydi. Davom etish uchun obunani uzaytiring."
+    : sub.state === "trial" ? `${dayMonth(sub.endsOn!)}gacha bepul. Keyin ${PRICE_MONTH} soʻm/oy — ${SEATS_INCLUDED} foydalanuvchigacha. Maʼlumotlaringiz hech qachon oʻchmaydi`
+    : sub.state === "paid" ? `${dayMonth(sub.endsOn!)}gacha toʻlangan. ${PRICE_MONTH} soʻm/oy — ${SEATS_INCLUDED} foydalanuvchigacha.`
+    : `${PRICE_MONTH} soʻm/oy — ${SEATS_INCLUDED} foydalanuvchigacha.`;
+  const pay = sub.state === "expired" || soon || sub.state === "trial";
+  const message = `Assalomu alaykum! «${studioName}» uchun Floreal obunasini ${sub.everPaid ? "uzaytirmoqchiman" : "yoqmoqchiman"}.`;
+  const href = `${BRAND.supportUrl}?text=${encodeURIComponent(message)}`;
   return (
     <>
       <div className="ds-plan-title">
-        <p className="ds-h2">{left === null ? "Standart tarif" : ended ? "Bepul oy tugadi" : `${left} kun qoldi`}</p>
-        <span className="ds-tag" data-tone={ended ? "due" : "brand"}>
-          {left === null ? "Faol" : ended ? "Tugagan" : "Bepul oy"}
-        </span>
+        <p className="ds-h2">{title}</p>
+        <span className="ds-tag" data-tone={tag[1]}>{tag[0]}</span>
       </div>
-      <p className="ds-body ds-secondary">
-        {left === null
-          ? `${PRICE_MONTH} soʻm/oy — ${SEATS_INCLUDED} foydalanuvchigacha.`
-          : ended
-            ? "Maʼlumotlaringiz saqlanadi. Davom etish uchun tarifni tanlang."
-            : `${dayMonth(trialEnds!)}gacha bepul. Keyin ${PRICE_MONTH} soʻm/oy — ${SEATS_INCLUDED} foydalanuvchigacha. Maʼlumotlaringiz hech qachon oʻchmaydi`}
-      </p>
-      {left !== null && !ended && (
+      <p className="ds-body ds-secondary">{body}</p>
+      {sub.state === "trial" && left !== null && (
         <div className="ds-meter" role="meter" aria-label="Bepul oy" aria-valuemin={0} aria-valuemax={TRIAL_DAYS} aria-valuenow={Math.min(left, TRIAL_DAYS)} aria-valuetext={`${left} kun qoldi`}>
           <i style={{ width: `${(Math.min(left, TRIAL_DAYS) / TRIAL_DAYS) * 100}%` }} />
         </div>
       )}
       <div className="ds-plan-foot">
         <span className="ds-body">Yillik toʻlovda 2 oy tekin — {PRICE_YEAR} soʻm/yil</span>
-        <a className="ds-btn" data-style="secondary" data-on-card href="/#narxlar" target="_blank" rel="noreferrer">
-          Tarifni tanlash
-        </a>
+        {pay ? (
+          <a
+            className="ds-btn"
+            data-style={sub.state === "expired" ? "primary" : "secondary"}
+            data-on-card
+            href={href}
+            target="_blank"
+            rel="noreferrer"
+            onClick={(e) => {
+              if (tg?.openTelegramLink) {
+                e.preventDefault();
+                tg.openTelegramLink(href);
+              }
+            }}
+          >
+            {sub.everPaid ? "Uzaytirish" : "Obunani yoqish"}
+          </a>
+        ) : (
+          <a className="ds-btn" data-style="secondary" data-on-card href="/#narxlar" target="_blank" rel="noreferrer">
+            Tariflar
+          </a>
+        )}
       </div>
     </>
   );

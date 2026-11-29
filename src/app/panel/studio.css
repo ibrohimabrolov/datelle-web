@@ -1557,3 +1557,132 @@ button.ds-jj-person:focus-visible { outline: none; box-shadow: var(--ds-focus-ri
 /* the panel itself takes focus when it opens before its content loads — keep its shadow, no focus ring around the whole panel */
 .ds-overlay:focus-visible { box-shadow: var(--ds-elevation-sheet); }
 @media (min-width: 1024px) { .ds-overlay:focus-visible { box-shadow: var(--ds-elevation-panel); } }
+
+/* ── Uploads (logo, receipt, prop photo) ── */
+img.ds-avatar[data-logo] { object-fit: contain; background: var(--ds-bg-elevated); box-shadow: inset 0 0 0 1px var(--ds-border-subtle); }
+.ds-row-actions { display: inline-flex; align-items: center; gap: var(--ds-space-8); }
+.ds-photo-add {
+  display: flex; align-items: center; gap: var(--ds-space-12); width: 100%; min-height: 64px; padding: var(--ds-space-12) var(--ds-space-16);
+  border: 1px dashed var(--ds-border-default); border-radius: var(--ds-radius-lg); background: var(--ds-bg-surface); color: var(--ds-icon-default); text-align: left; cursor: pointer;
+}
+.ds-photo-add:hover:not(:disabled) { border-color: var(--ds-border-strong); background: var(--ds-bg-subtle); }
+.ds-photo-add:focus-visible { outline: 2px solid var(--ds-border-focus); outline-offset: 2px; }
+.ds-photo-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; color: var(--ds-text-primary); }
+.ds-photo-row { display: flex; align-items: center; gap: var(--ds-space-8); padding: var(--ds-space-8) var(--ds-space-8) var(--ds-space-8) var(--ds-space-8); border-radius: var(--ds-radius-lg); background: var(--ds-bg-surface); }
+.ds-photo-thumb { flex: none; width: 48px; height: 48px; border-radius: var(--ds-radius-sm); overflow: hidden; background: var(--ds-bg-muted); }
+.ds-photo-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.ds-photo-view { display: flex; flex-direction: column; gap: var(--ds-space-8); }
+.ds-photo-view h3 { margin: 0; color: var(--ds-text-tertiary); }
+.ds-photo-view a { display: flex; align-items: center; justify-content: center; min-height: 160px; max-height: 320px; padding: var(--ds-space-12); border-radius: var(--ds-radius-lg); background: var(--ds-bg-subtle); overflow: hidden; }
+.ds-photo-view img { max-width: 100%; max-height: 296px; object-fit: contain; border-radius: var(--ds-radius-sm); }
+.ds-photo-view a:focus-visible { outline: 2px solid var(--ds-border-focus); outline-offset: 2px; }
+.ds-photo-row .ds-photo-text { margin-left: var(--ds-space-4); white-space: nowrap; overflow: hidden; }
+.ds-photo-row .ds-photo-text > * { overflow: hidden; text-overflow: ellipsis; }
+.ds-photo-tilewrap { position: relative; flex: none; display: flex; flex-direction: column; gap: var(--ds-space-4); }
+.ds-photo-tile {
+  width: 80px; height: 80px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--ds-space-4);
+  border: 1px dashed var(--ds-border-default); border-radius: var(--ds-radius-lg); background: var(--ds-bg-surface); color: var(--ds-icon-default); cursor: pointer; overflow: hidden; padding: 0;
+}
+.ds-photo-tile .ds-label { color: var(--ds-text-secondary); }
+.ds-photo-tile[data-filled] { border-style: solid; border-color: var(--ds-border-subtle); }
+.ds-photo-tile img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.ds-photo-tile:hover:not(:disabled) { border-color: var(--ds-border-strong); }
+.ds-photo-tile:focus-visible, .ds-photo-x:focus-visible { outline: 2px solid var(--ds-border-focus); outline-offset: 2px; }
+.ds-photo-x {
+  position: absolute; top: -8px; right: -8px; width: 24px; height: 24px; display: grid; place-items: center; border: 0; border-radius: var(--ds-radius-full);
+  background: var(--ds-bg-inverse); color: var(--ds-text-on-inverse); cursor: pointer;
+}
+.ds-photo-x::after { content: ""; position: absolute; inset: -10px; } /* 44px hit area */
+.ds-name-photo { display: flex; align-items: flex-end; gap: var(--ds-space-16); }
+.ds-name-photo > .ds-field { flex: 1; min-width: 0; }
+.ds-rk-ic:has(img) { overflow: hidden; padding: 0; }
+.ds-rk-ic img { width: 100%; height: 100%; object-fit: cover; display: block; }
+
+/* ── Xarajatlar 2-bosqich: category filter (500:11539) + Tadbir foydasi panel (500:11191) ── */
+.ds-xp-cats li > button { display: flex; flex-direction: column; gap: var(--ds-space-8); width: 100%; padding: 0; border: 0; background: none; text-align: left; color: inherit; cursor: pointer; border-radius: var(--ds-radius-md); }
+.ds-xp-cats li > button > div { display: flex; align-items: center; justify-content: space-between; gap: var(--ds-space-8); font: var(--ds-type-body-medium); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.ds-xp-cats li > button:focus-visible { outline: none; box-shadow: var(--ds-focus-ring); }
+.ds-xp-cats li > button:hover .ds-xp-track { filter: brightness(0.96); }
+/* dim by colour, not opacity — the rows stay readable (AA) and clickable */
+.ds-xp-cats[data-filtered] li:not([data-on]) > button > div, .ds-xp-cats[data-filtered] li:not([data-on]) small { color: var(--ds-text-tertiary); }
+.ds-xp-cats[data-filtered] li:not([data-on]) .ds-xp-track i { opacity: 0.35; }
+.ds-xp-cats[data-filtered] li:not([data-on]):hover > button > div { color: var(--ds-text-secondary); }
+.ds-xp-cats li[data-on] { margin: calc(-1 * var(--ds-space-12)) calc(-1 * var(--ds-space-12)); padding: var(--ds-space-12); border-radius: var(--ds-radius-md); background: var(--ds-brand-subtle); }
+.ds-xp-table tfoot td { padding-top: var(--ds-space-16); font: var(--ds-type-body-default); color: var(--ds-text-secondary); box-shadow: inset 0 1px 0 var(--ds-border-subtle); }
+.ds-xp-table tfoot .c-sum { font: var(--ds-type-heading-h3); color: var(--ds-text-primary); }
+.ds-xp-events li { padding: 0; }
+.ds-xp-evbtn { display: flex; flex-direction: column; gap: var(--ds-space-8); width: 100%; padding: var(--ds-space-16); border: 0; border-radius: inherit; background: none; color: inherit; text-align: left; cursor: pointer; }
+.ds-xp-evbtn:hover { background: var(--ds-state-hover); }
+.ds-xp-evbtn:focus-visible { outline: none; box-shadow: var(--ds-focus-ring); }
+
+.ds-ep-card { display: flex; flex-direction: column; gap: var(--ds-space-12); padding: var(--ds-space-16); border-radius: var(--ds-radius-xl); background: var(--ds-bg-subtle); }
+.ds-ep-k { color: var(--ds-text-brand); }
+.ds-ep-val { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ds-space-8); }
+.ds-ep-val > span:first-child { font: var(--ds-type-heading-h1); letter-spacing: var(--ds-type-heading-h1-tracking); font-variant-numeric: tabular-nums; }
+.ds-ep-val > span[data-low] { color: var(--ds-money-due); }
+.ds-ep-split { display: flex; gap: 4px; height: 6px; }
+.ds-ep-split i { display: block; min-width: 6px; border-radius: var(--ds-radius-full); }
+.ds-ep-split i[data-k="exp"] { background: var(--ds-money-due); }
+.ds-ep-split i[data-k="profit"] { background: var(--ds-brand-solid); }
+.ds-ep-card .ds-xp-legend [data-k="profit"]::before { background: var(--ds-brand-solid); }
+.ds-ep-sec { display: flex; flex-direction: column; }
+.ds-ep-head { display: flex; align-items: center; justify-content: space-between; margin: 0 0 var(--ds-space-4); }
+.ds-ep-head .ds-caps { color: var(--ds-text-tertiary); }
+.ds-ep-head b { font: var(--ds-type-label-strong); font-variant-numeric: tabular-nums; }
+.ds-ep-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.ds-ep-list li { display: flex; align-items: center; justify-content: space-between; gap: var(--ds-space-12); padding: var(--ds-space-12) 0 var(--ds-space-12) var(--ds-space-16); box-shadow: inset 0 -1px 0 var(--ds-border-subtle); position: relative; }
+.ds-ep-list li:last-child { box-shadow: none; }
+.ds-ep-list li::before { content: ""; position: absolute; left: 0; top: calc(var(--ds-space-12) + 7px); width: 6px; height: 6px; border-radius: 50%; background: var(--xp-c, var(--ds-brand-solid)); }
+.ds-ep-list li[data-k="due"]::before { background: var(--ds-border-strong); }
+.ds-ep-list li[data-k="due"] > b { color: var(--ds-text-tertiary); }
+.ds-ep-list li[data-cat="gullar"] { --xp-c: var(--xp-gullar); }
+.ds-ep-list li[data-cat="ish_haqi"] { --xp-c: var(--xp-ish_haqi); }
+.ds-ep-list li[data-cat="transport"] { --xp-c: var(--xp-transport); }
+.ds-ep-list li[data-cat="ijara"] { --xp-c: var(--xp-ijara); }
+.ds-ep-list li[data-cat="boshqa"] { --xp-c: var(--xp-boshqa); }
+.ds-ep-list li > span, .ds-ep-list li > button { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.ds-ep-list li > button { padding: 0; border: 0; background: none; color: inherit; text-align: left; cursor: pointer; border-radius: var(--ds-radius-sm); }
+.ds-ep-list li > button:hover b { text-decoration: underline; }
+.ds-ep-list li > button:focus-visible { outline: none; box-shadow: var(--ds-focus-ring); }
+.ds-ep-list li b { font: var(--ds-type-body-medium); }
+.ds-ep-list li > b { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ds-ep-list small { font: var(--ds-type-body-small); color: var(--ds-text-tertiary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ── Rekvizit · yetishmovchilik (495:10209) ── */
+.ds-rk-stats > div[data-tone="due"] { background: var(--ds-amber-75, var(--ds-money-due-bg)); }
+.ds-rk-stats > div[data-tone="due"] :is(b, span) { color: var(--ds-money-due); }
+.ds-rk-stats > div[data-tone="ok"] { background: var(--ds-brand-subtle); }
+.ds-rk-stats > div[data-tone="ok"] :is(b, span) { color: var(--ds-text-brand); }
+.ds-ep-list[data-plain] li { padding-left: 0; }
+.ds-ep-list[data-plain] li::before { display: none; }
+.ds-fixes { display: flex; flex-direction: column; gap: var(--ds-space-8); }
+.ds-fix {
+  display: flex; align-items: flex-start; gap: var(--ds-space-12); width: 100%; padding: var(--ds-space-12) var(--ds-space-16); text-align: left; cursor: pointer;
+  border: 1px solid transparent; border-radius: var(--ds-radius-lg); background: var(--ds-bg-subtle); color: var(--ds-text-primary);
+}
+.ds-fix > span:last-child { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.ds-fix b { font: var(--ds-type-body-medium); }
+.ds-fix small { font: var(--ds-type-body-small); color: var(--ds-text-secondary); }
+.ds-fix-dot { flex: none; width: 20px; height: 20px; margin-top: 1px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--ds-border-strong); background: var(--ds-bg-elevated); }
+.ds-fix[aria-checked="true"] { border-color: var(--ds-brand-solid); background: var(--ds-brand-subtle); }
+.ds-fix[aria-checked="true"] .ds-fix-dot { box-shadow: inset 0 0 0 6px var(--ds-brand-solid); }
+.ds-fix:hover:not(:disabled):not([aria-checked="true"]) { background: var(--ds-bg-muted); }
+.ds-fix:disabled { cursor: not-allowed; opacity: 0.55; }
+.ds-fix:focus-visible { outline: none; box-shadow: var(--ds-focus-ring); }
+.ds-fix-form { margin-top: var(--ds-space-16); }
+
+/* ── Jamoa jadvali · Telegram (2-bosqich) ── */
+.ds-jj-crew > .ds-tag { margin-left: auto; flex: none; }
+.ds-jj-notify { display: flex; align-items: center; justify-content: space-between; gap: var(--ds-space-16); cursor: pointer; }
+.ds-jj-notify > span { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.ds-jj-tg { display: flex; align-items: center; gap: var(--ds-space-12); padding: var(--ds-space-12) var(--ds-space-16); border-radius: var(--ds-radius-lg); background: var(--ds-bg-subtle); }
+.ds-jj-tg[data-on] { background: var(--ds-brand-subtle); }
+.ds-jj-tg-ic { flex: none; display: grid; place-items: center; width: 36px; height: 36px; border-radius: var(--ds-radius-full); background: var(--ds-bg-elevated); color: var(--ds-icon-default); }
+.ds-jj-tg[data-on] .ds-jj-tg-ic { color: var(--ds-text-brand); }
+.ds-jj-tg-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.ds-jj-tg-text b { font: var(--ds-type-body-medium); }
+.ds-jj-tg-text > span { font: var(--ds-type-body-small); color: var(--ds-text-secondary); overflow-wrap: anywhere; }
+.ds-jj-crew .ds-tag[data-tone="neutral"] { background: var(--ds-bg-subtle); }
+.ds-jj-tg:has(> .ds-row-actions) { flex-wrap: wrap; }
+.ds-jj-tg:has(> .ds-row-actions) .ds-jj-tg-text { flex-basis: calc(100% - 48px); }
+.ds-jj-tg > .ds-row-actions { margin-left: 48px; }

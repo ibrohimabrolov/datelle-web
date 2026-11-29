@@ -7,6 +7,7 @@ import { db, schema } from "../db";
 import { HttpError } from "../http";
 import { phoneSchema } from "../phone";
 import { audit, type StudioCtx } from "./auth";
+import { notifyTask, resetAnswers } from "./staffBot";
 
 /* Jamoa jadvali (Figma 09 · Jamoa jadvali) — owner and manager.
    staff = the crew roster (no sign-in needed); tasks = jobs on a day, linked to an order or not, with 0…n people. */
@@ -32,8 +33,11 @@ const taskFields = {
   note: opt(500),
   staffIds: z.array(z.string().regex(UUID_RE)).max(50).default([]),
 };
-export const taskSchema = z.object(taskFields);
-export const taskPatch = z.object(taskFields).partial();
+// «Telegram orqali xabar berish» (Figma 498:10335) — linked crew get the task in the bot
+const notify = z.boolean().default(true);
+export const taskSchema = z.object({ ...taskFields, notify });
+// no default for staffIds here: a partial PATCH without it must keep the crew (zod keeps .default() under .partial())
+export const taskPatch = z.object({ ...taskFields, staffIds: z.array(z.string().regex(UUID_RE)).max(50) }).partial().extend({ notify });
 export const weekQuery = z.object({ week: z.string().refine(isISODate).optional() });
 
 const staffNotFound = () => new HttpError(404, "not_found", "Xodim topilmadi");
@@ -47,7 +51,7 @@ export async function scheduleWeek(ctx: StudioCtx, input: z.infer<typeof weekQue
   const sunday = addDays(monday, 6);
   const [crew, orders, tasks, any] = await Promise.all([
     db
-      .select({ id: schema.staff.id, name: schema.staff.name, role: schema.staff.role, phone: schema.staff.phone, telegram: schema.staff.telegram })
+      .select({ id: schema.staff.id, name: schema.staff.name, role: schema.staff.role, phone: schema.staff.phone, telegram: schema.staff.telegram, linked: sql<boolean>`${schema.staff.telegramId} is not null` })
       .from(schema.staff)
       .where(and(eq(schema.staff.studioId, studioId), isNull(schema.staff.deletedAt)))
       .orderBy(schema.staff.createdAt),
@@ -86,7 +90,7 @@ async function getStaff(ctx: StudioCtx, id: string) {
   if (!UUID_RE.test(id)) throw staffNotFound();
   const [s] = await db.select().from(schema.staff).where(and(eq(schema.staff.id, id), eq(schema.staff.studioId, ctx.studio.id), isNull(schema.staff.deletedAt)));
   if (!s) throw staffNotFound();
-  return { id: s.id, name: s.name, role: s.role, phone: s.phone, telegram: s.telegram };
+  return { id: s.id, name: s.name, role: s.role, phone: s.phone, telegram: s.telegram, linked: s.telegramId !== null, linkedAt: s.linkedAt?.toISOString() ?? null, linkPending: !!s.linkExpiresAt && s.linkExpiresAt > new Date() };
 }
 
 export async function createStaff(ctx: StudioCtx, input: z.infer<typeof staffSchema>) {
@@ -161,8 +165,9 @@ export async function getTask(ctx: StudioCtx, id: string) {
   const t = rows[0];
   if (!t) throw taskNotFound();
   const [crew, props] = await Promise.all([
-    db.execute<{ id: string; name: string; role: string }>(sql`
-      select s.id, s.name, s.role from task_staff ts join staff s on s.id = ts.staff_id where ts.task_id = ${id} order by ts.created_at`),
+    db.execute<{ id: string; name: string; role: string; linked: boolean; notified_at: string | null; confirmed_at: string | null; declined_at: string | null; done_at: string | null }>(sql`
+      select s.id, s.name, s.role, s.telegram_id is not null as linked, ts.notified_at, ts.confirmed_at, ts.declined_at, ts.done_at
+      from task_staff ts join staff s on s.id = ts.staff_id where ts.task_id = ${id} order by ts.created_at`),
     t.order_id
       ? db.execute<{ name: string; code: string; qty: number }>(sql`
           select p.name, p.code, b.qty from prop_bookings b join props p on p.id = b.prop_id and p.deleted_at is null
@@ -174,7 +179,14 @@ export async function getTask(ctx: StudioCtx, id: string) {
     task: {
       id: t.id, orderId: t.order_id, kind: t.kind, day: t.day, startsAt: t.starts_at, endsAt: t.ends_at, place: t.place, note: t.note,
       order: t.order_id ? { client: t.client ?? "", venue: t.venue, eventType: t.event_type ?? "", date: t.event_date ?? "", total: total ?? 0, balance: (total ?? 0) - Number(t.paid ?? 0) } : null,
-      staff: crew.rows,
+      staff: crew.rows.map((c) => ({
+        id: c.id,
+        name: c.name,
+        role: c.role,
+        linked: c.linked,
+        // Figma pills: Bajarildi › Tasdiqladi › Rad etdi › Koʻrmadi (sent, no answer) › Yuborilmagan / Ulanmagan
+        status: c.done_at ? "done" : c.confirmed_at ? "confirmed" : c.declined_at ? "declined" : c.notified_at ? "sent" : c.linked ? "new" : "unlinked",
+      })),
       props: props.rows,
     },
   };
@@ -197,25 +209,42 @@ export async function createTask(ctx: StudioCtx, input: z.infer<typeof taskSchem
     await audit(tx, { studioId: ctx.studio.id, actorId: ctx.user.id, entity: "task", entityId: t.id, action: "create", diff: { ...input, staffIds: ids } });
     return t.id;
   });
+  if (input.notify && ids.length) await notifyTask(id).catch((e) => console.warn("[schedule] notify failed", e));
   return getTask(ctx, id);
 }
 
 export async function patchTask(ctx: StudioCtx, id: string, input: z.infer<typeof taskPatch>) {
-  await getTask(ctx, id);
+  const { task: before } = await getTask(ctx, id);
   if (input.day) checkDay(input.day);
   const ids = input.staffIds ? await checkRefs(ctx, input) : (await checkRefs(ctx, { orderId: input.orderId }), null);
-  const { staffIds: _drop, ...rest } = input;
+  const { staffIds: _drop, notify: send, ...rest } = input;
   void _drop;
   const set = Object.fromEntries(Object.entries(rest).filter(([, v]) => v !== undefined));
+  // a new day or time makes everyone's earlier answer stale → ask again
+  const moved = (input.day !== undefined && input.day !== before.day) || (input.startsAt !== undefined && input.startsAt !== before.startsAt) || (input.endsAt !== undefined && (input.endsAt ?? null) !== before.endsAt);
+  const had = new Set(before.staff.map((s) => s.id));
+  const added = ids ? ids.filter((x) => !had.has(x)) : [];
   await db.transaction(async (tx) => {
     if (Object.keys(set).length) await tx.update(schema.tasks).set({ ...set, updatedAt: new Date() }).where(and(eq(schema.tasks.id, id), eq(schema.tasks.studioId, ctx.studio.id)));
     if (ids) {
-      await tx.delete(schema.taskStaff).where(eq(schema.taskStaff.taskId, id));
-      if (ids.length) await tx.insert(schema.taskStaff).values(ids.map((staffId) => ({ taskId: id, staffId })));
+      // keep the rows of people who stay — their Telegram answers stay with them
+      const gone = [...had].filter((x) => !ids.includes(x));
+      if (gone.length) await tx.delete(schema.taskStaff).where(and(eq(schema.taskStaff.taskId, id), inArray(schema.taskStaff.staffId, gone)));
+      if (added.length) await tx.insert(schema.taskStaff).values(added.map((staffId) => ({ taskId: id, staffId })));
     }
     await audit(tx, { studioId: ctx.studio.id, actorId: ctx.user.id, entity: "task", entityId: id, action: "update", diff: { ...set, ...(ids ? { staffIds: ids } : {}) } });
   });
+  if (moved) await resetAnswers(id);
+  if (send && (moved || added.length)) await notifyTask(id, moved ? {} : { only: added }).catch((e) => console.warn("[schedule] notify failed", e));
   return getTask(ctx, id);
+}
+
+/* «Eslatma yuborish» (Figma 496:10967): re-send to linked people who haven't answered yet */
+export async function remindTask(ctx: StudioCtx, id: string) {
+  await getTask(ctx, id);
+  const r = await notifyTask(id, { pending: true });
+  await audit(db, { studioId: ctx.studio.id, actorId: ctx.user.id, entity: "task", entityId: id, action: "remind", diff: r });
+  return { ...r, ...(await getTask(ctx, id)) };
 }
 
 export async function removeTask(ctx: StudioCtx, id: string) {

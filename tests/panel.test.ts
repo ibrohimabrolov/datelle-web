@@ -1361,3 +1361,382 @@ describe("jamoa jadvali", () => {
     assert.equal((await owner.req(`/api/panel/schedule/tasks/${t.json.task.id}`)).status, 404);
   });
 });
+
+/* Obuna — admin records payments; panel shows derived coverage; owner gets a Telegram note.
+   Server env: ADMIN_PASSWORD (from .env.local) + TELEGRAM_API_BASE=http://127.0.0.1:3199 */
+describe("obuna", () => {
+  let mock: import("node:http").Server;
+  const sent: { chat_id: number; text: string }[] = [];
+  before(async () => {
+    const http = await import("node:http");
+    mock = http.createServer((req, res) => {
+      let raw = "";
+      req.on("data", (c) => (raw += c));
+      req.on("end", () => {
+        if (req.url?.endsWith("/sendMessage")) sent.push(JSON.parse(raw));
+        res.setHeader("content-type", "application/json");
+        res.end(JSON.stringify({ ok: true, result: { message_id: 1 } }));
+      });
+    });
+    await new Promise<void>((r) => mock.listen(3199, "127.0.0.1", r));
+  });
+  after(() => new Promise<void>((r) => mock.close(() => r())));
+
+  test("trial → payment extends after the trial → void recomputes; manager can't see money; admin-only, CSRF", async () => {
+    const pw = process.env.ADMIN_PASSWORD ?? "";
+    assert.ok(pw, "ADMIN_PASSWORD must be set");
+    const ownerTg = tgId();
+    const owner = new Client();
+    await owner.devLogin(ownerTg, "Obuna Ega");
+    const studioId = (await owner.req("/api/panel/onboarding", { body: { name: "Obuna Studio", category: "dekor", dailyCapacity: 3 } })).json.studio.id;
+    const today = new Date(Date.now() + 5 * 3600_000).toISOString().slice(0, 10);
+
+    const s0 = await owner.req("/api/panel/studio");
+    assert.equal(s0.json.subscription.state, "trial");
+    assert.equal(s0.json.subscription.daysLeft, 30);
+    const trialEnd = s0.json.subscription.endsOn;
+
+    // a manager sees the studio but not the plan
+    const inv = await owner.req("/api/panel/invites", { body: {} });
+    const mgr = new Client();
+    await mgr.devLogin(tgId(), "Menejer");
+    assert.equal((await mgr.req("/api/panel/invites/accept", { body: { token: /(?:inv_|[?&]t=)([A-Za-z0-9_-]+)/.exec(inv.json.link)![1] } })).status, 200);
+    const ms = await mgr.req("/api/panel/studio", { headers: { "x-studio-id": studioId } });
+    assert.equal(ms.status, 200);
+    assert.equal(ms.json.role, "manager");
+    assert.equal(ms.json.subscription, null);
+
+    // admin: guarded
+    assert.equal((await new Client("dt_admin").req("/api/admin/floreal")).status, 401);
+    assert.equal((await owner.req(`/api/admin/floreal/${studioId}/payments`, { body: { amount: 1, months: 1, method: "cash", paidOn: today } })).status, 401);
+    const admin = new Client("dt_admin");
+    assert.equal((await admin.req("/api/admin/login", { body: { password: pw } })).status, 200);
+    const list = await admin.req("/api/admin/floreal");
+    assert.equal(list.status, 200);
+    const row = list.json.studios.find((s: { id: string }) => s.id === studioId);
+    assert.equal(row.subscription.state, "trial");
+    assert.equal(row.owner.name, "Obuna Ega");
+    assert.equal(row.members, 2);
+
+    // validation + CSRF + unknown id
+    assert.equal((await admin.req(`/api/admin/floreal/${studioId}/payments`, { body: { amount: 1, method: "cash", paidOn: today } })).status, 422);
+    assert.equal((await admin.req(`/api/admin/floreal/${studioId}/payments`, { body: { amount: 1, months: 1, days: 3, method: "cash", paidOn: today } })).status, 422);
+    assert.equal((await admin.req(`/api/admin/floreal/${studioId}/payments`, { body: { amount: 1, months: 1, method: "cash", paidOn: "2099-01-01" } })).status, 422);
+    assert.equal((await admin.req(`/api/admin/floreal/${studioId}/payments`, { body: { amount: 1, months: 1, method: "cash", paidOn: today }, origin: "https://evil.example" })).status, 403);
+    assert.equal((await admin.req("/api/admin/floreal/nope")).status, 404);
+
+    // 1 month paid during the trial → starts the day after the trial ends; owner hears about it
+    const p1 = await admin.req(`/api/admin/floreal/${studioId}/payments`, { body: { amount: 299_000, months: 1, method: "transfer", paidOn: today, note: "Click orqali" } });
+    assert.equal(p1.status, 201, JSON.stringify(p1.json));
+    const first = p1.json.payments[0];
+    assert.ok(first.periodFrom > trialEnd);
+    assert.equal(p1.json.studio.subscription.state, "paid");
+    assert.equal(p1.json.studio.plan, "standard");
+    assert.equal(p1.json.studio.subscription.endsOn, first.periodTo);
+    assert.ok(sent.some((m) => m.chat_id === ownerTg && m.text.includes("Toʻlov qabul qilindi")), JSON.stringify(sent));
+
+    // a year on top → chains after the month
+    const p2 = await admin.req(`/api/admin/floreal/${studioId}/payments`, { body: { amount: 2_990_000, months: 12, method: "card", paidOn: today, notify: false } });
+    assert.equal(p2.json.payments[0].periodFrom > first.periodTo, true);
+    const yearEnd = p2.json.studio.subscription.endsOn;
+    assert.equal((await owner.req("/api/panel/studio")).json.subscription.endsOn, yearEnd);
+
+    // void the year → coverage falls back to the month
+    const v = await admin.req(`/api/admin/floreal/${studioId}/payments/${p2.json.payments[0].id}/void`, { body: {} });
+    assert.equal(v.status, 200);
+    assert.equal(v.json.studio.subscription.endsOn, first.periodTo);
+    assert.equal((await admin.req(`/api/admin/floreal/${studioId}/payments/${p2.json.payments[0].id}/void`, { body: {} })).status, 404);
+
+    // trial moved into the past + the month voided → expired, panel says so
+    await admin.req(`/api/admin/floreal/${studioId}/payments/${first.id}/void`, { body: {} });
+    await pool.query("update studios set trial_ends_at = current_date - 3 where id = $1", [studioId]);
+    const ex = await owner.req("/api/panel/studio");
+    assert.equal(ex.json.subscription.state, "expired");
+    assert.equal(ex.json.subscription.everPaid, false);
+
+    // extend the free period
+    const tr = await admin.req(`/api/admin/floreal/${studioId}/trial`, { body: { trialEndsAt: today } });
+    assert.equal(tr.status, 200);
+    assert.equal(tr.json.studio.subscription.state, "trial");
+    assert.equal(tr.json.studio.subscription.daysLeft, 0);
+
+    // audit trail
+    const { rows } = await pool.query("select action from studio_events where studio_id = $1 and entity = 'subscription' order by created_at", [studioId]);
+    assert.deepEqual(rows.map((r) => r.action), ["payment", "payment", "void", "void", "trial"]);
+  });
+});
+
+/* Rasmlar — logo, chek, rekvizit rasmi. Raw image body, magic-byte check, members-only reads. */
+describe("files", () => {
+  const png = async (w = 32, h = 32) => {
+    const { deflateSync, crc32 } = await import("node:zlib");
+    const chunk = (type: string, data: Buffer) => {
+      const len = Buffer.alloc(4);
+      len.writeUInt32BE(data.length);
+      const td = Buffer.concat([Buffer.from(type), data]);
+      const crc = Buffer.alloc(4);
+      crc.writeUInt32BE(crc32(td));
+      return Buffer.concat([len, td, crc]);
+    };
+    const ihdr = Buffer.alloc(13);
+    ihdr.writeUInt32BE(w, 0);
+    ihdr.writeUInt32BE(h, 4);
+    ihdr[8] = 8;
+    ihdr[9] = 2;
+    const raw = Buffer.alloc((w * 3 + 1) * h, 0x7f);
+    for (let y = 0; y < h; y++) raw[y * (w * 3 + 1)] = 0;
+    return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk("IHDR", ihdr), chunk("IDAT", deflateSync(raw)), chunk("IEND", Buffer.alloc(0))]);
+  };
+  const upload = (c: Client, kind: string, data: Buffer, opts: { type?: string; origin?: string | null; studio?: string } = {}) =>
+    fetch(`${BASE}/api/panel/files?kind=${kind}`, {
+      method: "POST",
+      headers: {
+        "content-type": opts.type ?? "image/png",
+        cookie: c.cookie,
+        ...(opts.origin === null ? {} : { origin: opts.origin ?? BASE }),
+        ...(opts.studio ? { "x-studio-id": opts.studio } : {}),
+      },
+      body: new Uint8Array(data),
+    }).then(async (r) => ({ status: r.status, json: await r.json().catch(() => null) }));
+
+  test("upload → attach (logo, receipt, prop photo) → served only to members; type, origin, role, tenancy", async () => {
+    const owner = new Client();
+    await owner.devLogin(tgId(), "Rasm Ega");
+    const studioId = (await owner.req("/api/panel/onboarding", { body: { name: "Rasm Studio", category: "dekor", dailyCapacity: 3 } })).json.studio.id;
+    const stranger = new Client();
+    await stranger.devLogin(tgId(), "Begona");
+    await stranger.req("/api/panel/onboarding", { body: { name: "Begona Studio", category: "dekor", dailyCapacity: 3 } });
+    const img = await png();
+
+    // guards
+    assert.equal((await upload(owner, "logo", img, { origin: null })).status, 403);
+    assert.equal((await upload(owner, "logo", img, { origin: "https://evil.example" })).status, 403);
+    assert.equal((await upload(owner, "logo", Buffer.from("<svg xmlns='http://www.w3.org/2000/svg'/>"), { type: "image/svg+xml" })).status, 415);
+    assert.equal((await upload(owner, "logo", Buffer.from("<svg xmlns='http://www.w3.org/2000/svg'/>"))).status, 415); // lies about type
+    assert.equal((await upload(owner, "avatar", img)).status, 422);
+    assert.equal((await upload(new Client(), "logo", img)).status, 401);
+
+    // logo
+    const up = await upload(owner, "logo", img);
+    assert.equal(up.status, 201, JSON.stringify(up.json));
+    assert.deepEqual([up.json.width, up.json.height], [32, 32]);
+    const get = await fetch(BASE + up.json.url, { headers: { cookie: owner.cookie } });
+    assert.equal(get.status, 200);
+    assert.equal(get.headers.get("content-type"), "image/png");
+    assert.equal(get.headers.get("x-content-type-options"), "nosniff");
+    assert.equal(Buffer.from(await get.arrayBuffer()).length, img.length);
+    assert.equal((await fetch(BASE + up.json.url, { headers: { cookie: stranger.cookie } })).status, 404);
+    assert.equal((await fetch(BASE + up.json.url)).status, 401);
+    assert.equal((await owner.req("/api/panel/studio/logo", { method: "PUT", body: { fileId: up.json.id } })).status, 200);
+    const me = await owner.req("/api/panel/me");
+    assert.equal(me.json.studios.find((s: { id: string }) => s.id === studioId).logo, up.json.url);
+    // another studio's file can't become this logo
+    const foreign = await upload(stranger, "logo", img);
+    assert.equal((await owner.req("/api/panel/studio/logo", { method: "PUT", body: { fileId: foreign.json.id } })).status, 422);
+
+    // a manager can't touch the logo but can add receipts
+    const inv = await owner.req("/api/panel/invites", { body: {} });
+    const mgr = new Client();
+    await mgr.devLogin(tgId(), "Menejer");
+    await mgr.req("/api/panel/invites/accept", { body: { token: /(?:inv_|[?&]t=)([A-Za-z0-9_-]+)/.exec(inv.json.link)![1] } });
+    assert.equal((await upload(mgr, "logo", img, { studio: studioId })).status, 403);
+    assert.equal((await mgr.req("/api/panel/studio/logo", { method: "PUT", body: { fileId: null }, headers: { "x-studio-id": studioId } })).status, 403);
+    assert.equal((await fetch(BASE + up.json.url, { headers: { cookie: mgr.cookie } })).status, 200); // members see the logo
+
+    // receipt on an expense (owner-only page)
+    const today = new Date(Date.now() + 5 * 3600_000).toISOString().slice(0, 10);
+    const rc = await upload(owner, "receipt", img);
+    const xp = await owner.req("/api/panel/expenses", { body: { amount: 150_000, category: "gullar", title: "Atirgul", spentOn: today, receiptFileId: rc.json.id } });
+    assert.equal(xp.status, 201, JSON.stringify(xp.json));
+    assert.equal(xp.json.expense.receipt.id, rc.json.id);
+    // wrong kind or foreign file is refused
+    assert.equal((await owner.req("/api/panel/expenses", { body: { amount: 1, category: "gullar", title: "Atirgul", spentOn: today, receiptFileId: up.json.id } })).status, 422);
+    const cleared = await owner.req(`/api/panel/expenses/${xp.json.expense.id}`, { method: "PATCH", body: { receiptFileId: null } });
+    assert.equal(cleared.json.expense.receipt, null);
+
+    // prop photo
+    const ph = await upload(mgr, "prop", img, { studio: studioId });
+    assert.equal(ph.status, 201);
+    const prop = await mgr.req("/api/panel/props", { body: { name: "Shisha vaza", category: "vazalar", total: 10, photoFileId: ph.json.id }, headers: { "x-studio-id": studioId } });
+    assert.equal(prop.status, 201, JSON.stringify(prop.json));
+    assert.equal(prop.json.prop.photo.id, ph.json.id);
+
+    // smeta still renders with the logo
+    const o = await owner.req("/api/panel/orders", { body: { clientName: "Kamola", clientPhone: "+998901234567", eventDate: today, eventType: "toy", total: 1_000_000 } });
+    const pdf = await fetch(`${BASE}/api/panel/orders/${o.json.order?.id ?? o.json.id}/smeta`, { headers: { cookie: owner.cookie } });
+    assert.equal(pdf.status, 200);
+    assert.equal(pdf.headers.get("content-type"), "application/pdf");
+
+    // orphan purge keeps referenced files only (simulate a day passing)
+    await pool.query("update files set created_at = now() - interval '2 days' where studio_id = $1", [studioId]);
+    await pool.query(`delete from files f where f.studio_id = $1 and not exists (select 1 from studios s where s.logo_file_id = f.id)
+      and not exists (select 1 from expenses e where e.receipt_file_id = f.id) and not exists (select 1 from props p where p.photo_file_id = f.id)`, [studioId]);
+    const { rows } = await pool.query("select kind from files where studio_id = $1 order by kind", [studioId]);
+    assert.deepEqual(rows.map((r) => r.kind), ["logo", "prop"]);
+  });
+});
+
+/* 2-bosqich: tadbir foydasi, yetishmovchilik yechimlari, jamoa Telegram'da.
+   Server env: TELEGRAM_API_BASE=http://127.0.0.1:3199 (mock Bot API below). */
+describe("2-bosqich", () => {
+  const hookSecret = createHmac("sha256", PANEL_TEST_BOT_TOKEN).update("floreal-webhook-v1").digest("hex");
+  const webhook = (update: object) =>
+    fetch(`${BASE}/api/telegram/webhook`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-telegram-bot-api-secret-token": hookSecret },
+      body: JSON.stringify({ update_id: 1, ...update }),
+    }).then((r) => r.json());
+  const calls: { method: string; body: Record<string, unknown> }[] = [];
+  let mock: import("node:http").Server;
+  before(async () => {
+    const http = await import("node:http");
+    mock = http.createServer((req, res) => {
+      let raw = "";
+      req.on("data", (c) => (raw += c));
+      req.on("end", () => {
+        const method = req.url!.split("/").pop()!;
+        calls.push({ method, body: JSON.parse(raw || "{}") });
+        res.setHeader("content-type", "application/json");
+        res.end(JSON.stringify({ ok: true, result: method === "sendMessage" ? { message_id: 7 } : true }));
+      });
+    });
+    await new Promise<void>((r) => mock.listen(3199, "127.0.0.1", r));
+  });
+  after(() => new Promise<void>((r) => mock.close(() => r())));
+
+  const ownerTg = tgId();
+  const owner = new Client();
+  let studioId = "";
+  const day = new Date(Date.now() + 5 * 3600_000 + 10 * 86_400_000).toISOString().slice(0, 10);
+  const today = new Date(Date.now() + 5 * 3600_000).toISOString().slice(0, 10);
+  const orders: string[] = [];
+  before(async () => {
+    await owner.devLogin(ownerTg, "Ikki Ega");
+    studioId = (await owner.req("/api/panel/onboarding", { body: { name: "Ikki Studio", category: "dekor", dailyCapacity: 3 } })).json.studio.id;
+    for (const [name, total] of [["Otabek Nurmatov", 12_000_000], ["Dilnoza Rahimova", 9_000_000]] as const) {
+      const o = await owner.req("/api/panel/orders", { body: { clientName: name, clientPhone: "+998901234567", eventDate: day, eventType: "toy", venue: "Versal", total, advance: { amount: 5_000_000, method: "cash" } } });
+      orders.push(o.json.order?.id ?? o.json.id);
+    }
+  });
+
+  test("tadbir foydasi: payments in, linked expenses by category, profit = total − expenses", async () => {
+    await owner.req("/api/panel/expenses", { body: { amount: 2_100_000, category: "gullar", title: "Atirgul", spentOn: today, orderId: orders[0] } });
+    await owner.req("/api/panel/expenses", { body: { amount: 600_000, category: "ijara", title: "Arka", spentOn: today, orderId: orders[0] } });
+    const r = await owner.req(`/api/panel/expenses/event/${orders[0]}`);
+    assert.equal(r.status, 200, JSON.stringify(r.json));
+    assert.deepEqual(r.json.totals, { revenue: 12_000_000, expense: 2_700_000, profit: 9_300_000 });
+    assert.equal(r.json.payments.length, 1);
+    assert.equal(r.json.order.balance, 7_000_000);
+    assert.equal(r.json.expenses.length, 2);
+    assert.equal((await owner.req("/api/panel/expenses/event/not-a-uuid")).status, 404);
+    const stranger = new Client();
+    await stranger.devLogin(tgId());
+    await stranger.req("/api/panel/onboarding", { body: { name: "Begona", category: "dekor", dailyCapacity: 3 } });
+    assert.equal((await stranger.req(`/api/panel/expenses/event/${orders[0]}`)).status, 404);
+  });
+
+  test("yetishmovchilik: swap to a free item, rent → Ijara expense, agreed; shortage closes", async () => {
+    const p = (await owner.req("/api/panel/props", { body: { name: "Oq atlas dasturxon", category: "matolar", total: 30 } })).json.prop;
+    const alt = (await owner.req("/api/panel/props", { body: { name: "Krem atlas dasturxon", category: "matolar", total: 20 } })).json.prop;
+    await owner.req(`/api/panel/props/${p.id}/book`, { body: { orderId: orders[0], qty: 24 } });
+    await owner.req(`/api/panel/props/${p.id}/book`, { body: { orderId: orders[1], qty: 24 } });
+    const s0 = await owner.req(`/api/panel/props/${p.id}/shortage?date=${day}`);
+    assert.equal(s0.status, 200, JSON.stringify(s0.json));
+    assert.deepEqual([s0.json.need, s0.json.have, s0.json.missing], [48, 30, 18]);
+    assert.equal(s0.json.orders.length, 2);
+    assert.deepEqual(s0.json.alternatives.map((a: { id: string; free: number }) => [a.id, a.free]), [[alt.id, 20]]);
+
+    // swap 10 → alternative for the first event
+    assert.equal((await owner.req(`/api/panel/props/${p.id}/shortage`, { body: { how: "swap", date: day, orderId: orders[0], altPropId: alt.id, qty: 25 } })).status, 422);
+    const s1 = await owner.req(`/api/panel/props/${p.id}/shortage`, { body: { how: "swap", date: day, orderId: orders[0], altPropId: alt.id, qty: 10 } });
+    assert.equal(s1.status, 200, JSON.stringify(s1.json));
+    assert.equal(s1.json.missing, 8);
+    assert.equal(s1.json.orders.find((o: { orderId: string }) => o.orderId === orders[0]).qty, 14);
+
+    // rent 5 with a price → Ijara expense linked to the chosen event
+    const s2 = await owner.req(`/api/panel/props/${p.id}/shortage`, { body: { how: "rent", date: day, qty: 5, amount: 150_000, orderId: orders[1] } });
+    assert.equal(s2.json.missing, 3);
+    const xp = await pool.query("select category, amount, order_id, title from expenses where studio_id = $1 and category = 'ijara' and amount = 150000", [studioId]);
+    assert.equal(xp.rows.length, 1);
+    assert.equal(xp.rows[0].order_id, orders[1]);
+    assert.match(xp.rows[0].title, /ijarasi, 5 ta/);
+
+    // agreed with the client covers the rest → gone from the overview
+    const s3 = await owner.req(`/api/panel/props/${p.id}/shortage`, { body: { how: "agreed", date: day, qty: 3, note: "12 ta kam oladi" } });
+    assert.equal(s3.json.missing, 0);
+    assert.equal(s3.json.fixes.length, 2);
+    const ov = await owner.req("/api/panel/props");
+    assert.equal(ov.json.shortages.filter((x: { propId: string }) => x.propId === p.id).length, 0);
+    // a manager may rent but cannot write money
+    const inv = await owner.req("/api/panel/invites", { body: {} });
+    const mgr = new Client();
+    await mgr.devLogin(tgId(), "Menejer");
+    await mgr.req("/api/panel/invites/accept", { body: { token: /(?:inv_|[?&]t=)([A-Za-z0-9_-]+)/.exec(inv.json.link)![1] } });
+    await owner.req(`/api/panel/props/${p.id}/book`, { body: { orderId: orders[1], qty: 30 } }); // 6 more → missing again
+    const m1 = await mgr.req(`/api/panel/props/${p.id}/shortage`, { body: { how: "rent", date: day, qty: 6, amount: 99_000 }, headers: { "x-studio-id": studioId } });
+    assert.equal(m1.status, 200, JSON.stringify(m1.json));
+    assert.equal(m1.json.canExpense, false);
+    assert.equal((await pool.query("select 1 from expenses where studio_id = $1 and amount = 99000", [studioId])).rows.length, 0);
+  });
+
+  test("jamoa Telegram'da: link → task with buttons → confirm/decline/done → remind → move resets → evening digest", async () => {
+    const crewTg = tgId();
+    const other = tgId();
+    const st = (await owner.req("/api/panel/schedule/staff", { body: { name: "Jasur Normatov", role: "Haydovchi" } })).json.staff;
+    const st2 = (await owner.req("/api/panel/schedule/staff", { body: { name: "Bobur Sodiqov", role: "Montajchi" } })).json.staff;
+    assert.equal(st.linked, false);
+    const link = await owner.req(`/api/panel/schedule/staff/${st.id}/link`, { body: {} });
+    assert.equal(link.status, 201);
+    const token = /start=staff_([A-Za-z0-9_-]+)/.exec(link.json.link)![1];
+    const hi = await webhook({ message: { message_id: 1, chat: { id: crewTg, type: "private" }, from: { id: crewTg, first_name: "Jasur", username: "jasur_n" }, text: `/start staff_${token}` } });
+    assert.equal(hi.method, "sendMessage");
+    assert.match(hi.text, /Ikki Studio/);
+    // one-time
+    const again = await webhook({ message: { message_id: 2, chat: { id: other, type: "private" }, from: { id: other, first_name: "X" }, text: `/start staff_${token}` } });
+    assert.match(again.text, /eskirgan/);
+
+    calls.length = 0;
+    const t = await owner.req("/api/panel/schedule/tasks", { body: { orderId: orders[0], kind: "montaj", day, startsAt: "07:00", endsAt: "11:00", staffIds: [st.id, st2.id] } });
+    assert.equal(t.status, 201, JSON.stringify(t.json));
+    const sent = calls.filter((c) => c.method === "sendMessage" && c.body.chat_id === crewTg);
+    assert.equal(sent.length, 1); // only the linked one
+    assert.match(String(sent[0].body.text), /Montaj/);
+    const taskId = t.json.task.id;
+    const statusOf = async (sid: string) => (await owner.req(`/api/panel/schedule/tasks/${taskId}`)).json.task.staff.find((x: { id: string }) => x.id === sid).status;
+    assert.equal(await statusOf(st.id), "sent");
+    assert.equal(await statusOf(st2.id), "unlinked");
+
+    const cb = (from: number, data: string) => webhook({ callback_query: { id: "q", from: { id: from, first_name: "J" }, data, message: { message_id: 7, chat: { id: from, type: "private" } } } });
+    const nope = await cb(other, `tk:ok:${taskId}`);
+    assert.equal(nope.method, "editMessageReplyMarkup");
+    const ok = await cb(crewTg, `tk:ok:${taskId}`);
+    assert.equal(ok.method, "editMessageText");
+    assert.match(ok.text, /Tasdiqladingiz/);
+    assert.equal(await statusOf(st.id), "confirmed");
+
+    // remind skips people who answered
+    const rem = await owner.req(`/api/panel/schedule/tasks/${taskId}/remind`, { body: {} });
+    assert.equal(rem.json.sent, 0);
+
+    // decline → the studio team hears about it
+    calls.length = 0;
+    await cb(crewTg, `tk:no:${taskId}`);
+    assert.equal(await statusOf(st.id), "declined");
+    assert.ok(calls.some((c) => c.method === "sendMessage" && c.body.chat_id === ownerTg && /bora olmaydi/.test(String(c.body.text))));
+
+    // moving the time asks again
+    calls.length = 0;
+    await owner.req(`/api/panel/schedule/tasks/${taskId}`, { method: "PATCH", body: { startsAt: "08:00" } });
+    assert.equal(await statusOf(st.id), "sent");
+    assert.equal(calls.filter((c) => c.method === "sendMessage" && c.body.chat_id === crewTg).length, 1);
+    await cb(crewTg, `tk:ok:${taskId}`);
+    await cb(crewTg, `tk:done:${taskId}`);
+    assert.equal(await statusOf(st.id), "done");
+
+    // unlink
+    await owner.req(`/api/panel/schedule/staff/${st.id}/link`, { method: "DELETE", body: {} });
+    assert.equal(await statusOf(st.id), "done"); // history stays
+    const week = await owner.req(`/api/panel/schedule?week=${day}`);
+    assert.equal(week.json.staff.find((x: { id: string }) => x.id === st.id).linked, false);
+  });
+});
