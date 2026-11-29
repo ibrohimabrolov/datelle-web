@@ -5,6 +5,7 @@ import { addDays, todayISO } from "@/lib/dates";
 import { PROP_SLUGS, propCategory, propState, type PropCategory } from "@/lib/studio/props";
 import { db, schema } from "../db";
 import { HttpError } from "../http";
+import { createExpense } from "./expenses";
 import { assertFile, fileUrl } from "./files";
 import { audit, type StudioCtx } from "./auth";
 
@@ -55,7 +56,17 @@ async function liveBookings(studioId: string, extra = sql``) {
 }
 
 type PropRow = typeof schema.props.$inferSelect;
-function summarize(p: PropRow, bookings: BookingRow[], today: string) {
+type Cover = Map<string, number>; // `${propId}:${day}` → units covered by rent/agreed fixes
+const coverKey = (propId: string, day: string) => `${propId}:${day}`;
+async function coverage(studioId: string, today: string, propId?: string): Promise<Cover> {
+  const { rows } = await db.execute<{ prop_id: string; day: string; qty: number }>(sql`
+    select prop_id, day::text, sum(qty)::int as qty from prop_fixes
+    where studio_id = ${studioId} and deleted_at is null and day >= ${today} ${propId ? sql`and prop_id = ${propId}` : sql``}
+    group by 1, 2`);
+  return new Map(rows.map((r) => [coverKey(r.prop_id, r.day), r.qty]));
+}
+
+function summarize(p: PropRow, bookings: BookingRow[], today: string, cover: Cover = new Map()) {
   const mine = bookings.filter((b) => b.prop_id === p.id);
   const out = mine.filter((b) => b.event_date <= today).reduce((s, b) => s + outstanding(b), 0);
   const pastOut = mine.filter((b) => b.event_date < today).reduce((s, b) => s + outstanding(b), 0);
@@ -63,7 +74,8 @@ function summarize(p: PropRow, bookings: BookingRow[], today: string) {
   const stock = p.total - p.repair - out;
   // shortage by day (next 30 days). Today: whatever is still out is really missing.
   // Later days assume outstanding units come back by then (overdue ones show as "Qaytmagan" instead).
-  const capacityOn = (d: string) => p.total - p.repair - (d === today ? pastOut : 0);
+  // rented / agreed units for a day count as available that day
+  const capacityOn = (d: string) => p.total - p.repair - (d === today ? pastOut : 0) + (cover.get(coverKey(p.id, d)) ?? 0);
   const need = new Map<string, { qty: number; orders: string[] }>();
   for (const b of mine) {
     if (b.event_date < today || b.event_date > addDays(today, 30)) continue;
@@ -90,11 +102,12 @@ function summarize(p: PropRow, bookings: BookingRow[], today: string) {
 export async function propOverview(ctx: StudioCtx) {
   const studioId = ctx.studio.id;
   const today = todayISO();
-  const [list, bookings] = await Promise.all([
+  const [list, bookings, cover] = await Promise.all([
     db.select().from(schema.props).where(and(eq(schema.props.studioId, studioId), isNull(schema.props.deletedAt))).orderBy(schema.props.name),
     liveBookings(studioId, sql`and (b.qty - b.back - b.broken - b.lost > 0)`),
+    coverage(studioId, today),
   ]);
-  const sums = list.map((p) => summarize(p, bookings, today));
+  const sums = list.map((p) => summarize(p, bookings, today, cover));
   const items = sums.map((s) => s.item);
   const shortages = sums
     .flatMap((s) => s.shortages.map((x) => ({ ...x, propId: s.item.id, name: s.item.name })))
@@ -147,8 +160,11 @@ export async function getProp(ctx: StudioCtx, id: string) {
   const [p] = await db.select().from(schema.props).where(and(eq(schema.props.id, id), eq(schema.props.studioId, ctx.studio.id), isNull(schema.props.deletedAt)));
   if (!p) throw notFound();
   const today = todayISO();
-  const bookings = await liveBookings(ctx.studio.id, sql`and b.prop_id = ${id} and (b.qty - b.back - b.broken - b.lost > 0 or o.event_date >= ${today})`);
-  const { item, shortages } = summarize(p, bookings, today);
+  const [bookings, cover] = await Promise.all([
+    liveBookings(ctx.studio.id, sql`and b.prop_id = ${id} and (b.qty - b.back - b.broken - b.lost > 0 or o.event_date >= ${today})`),
+    coverage(ctx.studio.id, today, id),
+  ]);
+  const { item, shortages } = summarize(p, bookings, today, cover);
   const short = new Set(shortages.map((s) => s.date));
   const { rows: history } = await db.execute<{ id: string; action: string; diff: Record<string, unknown> | null; created_at: string; actor: string | null }>(sql`
     select e.id, e.action, e.diff, e.created_at, u.name as actor from studio_events e left join users u on u.id = e.actor_id
@@ -333,4 +349,100 @@ export async function acceptReturn(ctx: StudioCtx, orderId: string, input: z.inf
     }
   });
   return getReturn(ctx, orderId);
+}
+
+/* ── Yetishmovchilik (Figma 495:10209): one item on one day — who needs it, what else is free,
+   and three ways out: rent (→ Ijara expense for the owner), swap to another item, agree with the client. ── */
+const isoDay = z.string().refine((v) => /^\d{4}-\d{2}-\d{2}$/.test(v), "Sana notoʻgʻri");
+export const shortageQuery = z.object({ date: isoDay });
+export const fixSchema = z.discriminatedUnion("how", [
+  z.object({
+    how: z.literal("rent"),
+    date: isoDay,
+    qty: qty("Soni").min(1, "Kamida 1"),
+    amount: z.number().int().min(1, "Narxni kiriting").max(1_000_000_000).optional(), // owner → Ijara expense
+    orderId: z.string().regex(UUID_RE).optional(),
+    receiptFileId: z.string().regex(UUID_RE).nullable().optional(),
+  }),
+  z.object({ how: z.literal("agreed"), date: isoDay, qty: qty("Soni").min(1, "Kamida 1"), note: z.string().trim().max(200).optional() }),
+  z.object({ how: z.literal("swap"), date: isoDay, orderId: z.string().regex(UUID_RE, "Tadbirni tanlang"), altPropId: z.string().regex(UUID_RE, "Buyumni tanlang"), qty: qty("Soni").min(1, "Kamida 1") }),
+]);
+
+export async function propShortage(ctx: StudioCtx, id: string, date: string) {
+  const { prop } = await getProp(ctx, id);
+  const today = todayISO();
+  const s = prop.shortages.find((x) => x.date === date) ?? null;
+  const orders = prop.bookings.filter((b) => b.date === date).map((b) => ({ orderId: b.orderId, client: b.client, venue: b.venue, eventType: b.eventType, qty: b.qty }));
+  // alternatives: same category, free on that day
+  const [list, bookings, cover] = await Promise.all([
+    db.select().from(schema.props).where(and(eq(schema.props.studioId, ctx.studio.id), isNull(schema.props.deletedAt), eq(schema.props.category, prop.category))),
+    liveBookings(ctx.studio.id, sql`and o.event_date = ${date}`),
+    coverage(ctx.studio.id, today),
+  ]);
+  const outBefore = await liveBookings(ctx.studio.id, sql`and o.event_date < ${today} and (b.qty - b.back - b.broken - b.lost > 0)`);
+  const alternatives = list
+    .filter((p) => p.id !== id)
+    .map((p) => {
+      const booked = bookings.filter((b) => b.prop_id === p.id).reduce((t, b) => t + b.qty, 0);
+      const stillOut = date === today ? outBefore.filter((b) => b.prop_id === p.id).reduce((t, b) => t + outstanding(b), 0) : 0;
+      const free = p.total - p.repair - stillOut + (cover.get(coverKey(p.id, date)) ?? 0) - booked;
+      return { id: p.id, name: p.name, code: p.code, free };
+    })
+    .filter((a) => a.free > 0)
+    .sort((a, b) => b.free - a.free)
+    .slice(0, 5);
+  const { rows: fixes } = await db.execute<{ id: string; kind: "rent" | "agreed"; qty: number; note: string | null; expense_id: string | null; created_at: string; actor: string | null }>(sql`
+    select f.id, f.kind, f.qty, f.note, f.expense_id, f.created_at, u.name as actor from prop_fixes f left join users u on u.id = f.created_by
+    where f.prop_id = ${id} and f.day = ${date} and f.deleted_at is null order by f.created_at`);
+  const need = orders.reduce((t, o) => t + o.qty, 0);
+  return {
+    prop: { id: prop.id, name: prop.name, code: prop.code, category: prop.category, photo: prop.photo },
+    date,
+    need,
+    have: s ? s.have : need,
+    missing: s?.missing ?? 0,
+    orders,
+    alternatives,
+    fixes: fixes.map((f) => ({ id: f.id, kind: f.kind, qty: f.qty, note: f.note, expenseId: f.expense_id, at: new Date(f.created_at).toISOString(), actor: f.actor })),
+    canExpense: ctx.role === "owner",
+  };
+}
+
+export async function fixShortage(ctx: StudioCtx, id: string, input: z.infer<typeof fixSchema>) {
+  const before = await propShortage(ctx, id, input.date);
+  if (input.date < todayISO()) throw new HttpError(422, "validation", "Oʻtgan kun uchun boʻlmaydi");
+  if (!before.orders.length) throw new HttpError(422, "validation", "Bu kunda buyum band emas");
+  if (input.how === "swap") {
+    const from = before.orders.find((o) => o.orderId === input.orderId);
+    if (!from) throw new HttpError(422, "validation", "Tadbir bu kunda emas", { fields: { orderId: "Tadbirni tanlang" } });
+    const alt = before.alternatives.find((a) => a.id === input.altPropId);
+    if (!alt) throw new HttpError(422, "validation", "Bu buyum shu kuni boʻsh emas", { fields: { altPropId: "Boshqasini tanlang" } });
+    if (input.qty > from.qty) throw new HttpError(422, "validation", `Koʻpi bilan ${from.qty} ta`, { fields: { qty: `Koʻpi bilan ${from.qty}` } });
+    if (input.qty > alt.free) throw new HttpError(422, "validation", `${alt.name}: ${alt.free} tasi boʻsh`, { fields: { qty: `Koʻpi bilan ${alt.free}` } });
+    const [altBooking] = await db.select().from(schema.propBookings).where(and(eq(schema.propBookings.propId, alt.id), eq(schema.propBookings.orderId, from.orderId)));
+    await bookProp(ctx, id, { orderId: from.orderId, qty: from.qty - input.qty });
+    await bookProp(ctx, alt.id, { orderId: from.orderId, qty: (altBooking?.qty ?? 0) + input.qty });
+    return propShortage(ctx, id, input.date);
+  }
+  let expenseId: string | null = null;
+  if (input.how === "rent" && input.amount && ctx.role === "owner") {
+    const orderId = input.orderId && before.orders.some((o) => o.orderId === input.orderId) ? input.orderId : before.orders[0].orderId;
+    const { expense } = await createExpense(ctx, {
+      amount: input.amount,
+      category: "ijara",
+      title: `${before.prop.name} ijarasi, ${input.qty} ta`.slice(0, 120),
+      spentOn: todayISO(),
+      orderId,
+      receiptFileId: input.receiptFileId ?? null,
+    });
+    expenseId = expense.id;
+  }
+  await db.transaction(async (tx) => {
+    const [f] = await tx
+      .insert(schema.propFixes)
+      .values({ studioId: ctx.studio.id, propId: id, day: input.date, kind: input.how, qty: input.qty, expenseId, note: input.how === "agreed" ? input.note || null : null, createdBy: ctx.user.id })
+      .returning({ id: schema.propFixes.id });
+    await audit(tx, { studioId: ctx.studio.id, actorId: ctx.user.id, entity: "prop", entityId: id, action: input.how === "rent" ? "rent" : "agreed", diff: { date: input.date, qty: input.qty, fixId: f.id, expenseId } });
+  });
+  return propShortage(ctx, id, input.date);
 }

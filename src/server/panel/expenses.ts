@@ -281,3 +281,32 @@ export async function restoreExpense(ctx: StudioCtx, id: string) {
   await audit(db, { studioId: ctx.studio.id, actorId: ctx.user.id, entity: "expense", entityId: id, action: "restore" });
   return getExpense(ctx, id);
 }
+
+/* ── Tadbir foydasi (Figma 500:11191): one order's money in and out.
+   Profit = order total − its linked expenses (same rule as the month list); payments show how
+   much of the total has actually come in. ── */
+export async function eventProfit(ctx: StudioCtx, orderId: string) {
+  if (!UUID_RE.test(orderId)) throw new HttpError(404, "not_found", "Tadbir topilmadi");
+  const [o] = await db
+    .select({ id: schema.orders.id, client: schema.orders.clientName, venue: schema.orders.venue, date: schema.orders.eventDate, eventType: schema.orders.eventType, total: schema.orders.total, status: schema.orders.status })
+    .from(schema.orders)
+    .where(and(eq(schema.orders.id, orderId), eq(schema.orders.studioId, ctx.studio.id)));
+  if (!o) throw new HttpError(404, "not_found", "Tadbir topilmadi");
+  const [payments, items] = await Promise.all([
+    db
+      .select({ id: schema.orderPayments.id, amount: schema.orderPayments.amount, paidOn: schema.orderPayments.paidOn, method: schema.orderPayments.method })
+      .from(schema.orderPayments)
+      .where(and(eq(schema.orderPayments.orderId, orderId), isNull(schema.orderPayments.deletedAt)))
+      .orderBy(schema.orderPayments.paidOn, schema.orderPayments.createdAt),
+    db.execute<Row>(sql`${rowSelect} where e.order_id = ${orderId} and e.studio_id = ${ctx.studio.id} and e.deleted_at is null order by e.spent_on, e.created_at`),
+  ]);
+  const expenses = items.rows.map(toItem);
+  const expense = expenses.reduce((s, e) => s + e.amount, 0);
+  const paid = payments.reduce((s, p) => s + p.amount, 0);
+  return {
+    order: { ...o, paid, balance: Math.max(0, o.total - paid) },
+    payments,
+    expenses,
+    totals: { revenue: o.total, expense, profit: o.total - expense },
+  };
+}

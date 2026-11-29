@@ -117,7 +117,7 @@ export function PropForm({ item, onClose, onSaved }: { item?: PropItem; onClose(
 }
 
 /* Figma S7 · Rekvizit · buyum paneli (495:9390): icon + name · Jami / Omborda / Tadbirda · shortage · Band sanalar · Tarix */
-export function PropDetail({ id, canDelete, onClose, onEdit, onReturn, toast }: { id: string; canDelete: boolean; onClose(): void; onEdit(p: PropItem): void; onReturn(orderId: string): void; toast(t: ToastMsg): void }) {
+export function PropDetail({ id, canDelete, onClose, onEdit, onReturn, onShortage, toast }: { id: string; canDelete: boolean; onClose(): void; onEdit(p: PropItem): void; onReturn(orderId: string): void; onShortage(date: string): void; toast(t: ToastMsg): void }) {
   const [p, setP] = useState<PropFull | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [layer, setLayer] = useState<"book" | "repair" | "delete" | null>(null);
@@ -181,7 +181,7 @@ export function PropDetail({ id, canDelete, onClose, onEdit, onReturn, toast }: 
             </div>
           </div>
           {s && (
-            <div className="ds-alert" data-tone="warning" role="note">
+            <button type="button" className="ds-alert ds-rk-alert" data-tone="warning" onClick={() => onShortage(s.date)}>
               <span className="ds-alert-icon ds-rk-tri" aria-hidden>
                 <StudioIcon name="alert-triangle" variant="Filled" size={20} />
               </span>
@@ -189,9 +189,9 @@ export function PropDetail({ id, canDelete, onClose, onEdit, onReturn, toast }: 
                 <b>
                   {dShort(s.date)} · {s.missing} ta yetishmaydi
                 </b>
-                <span>{s.orders > 1 ? `${s.orders} ta tadbir bir kunda: ${s.need} ta kerak, ${s.have} ta bor` : `${s.need} ta kerak, ${s.have} ta bor`}</span>
+                <span>{s.orders > 1 ? `${s.orders} ta tadbir bir kunda: ${s.need} ta kerak, ${s.have} ta bor` : `${s.need} ta kerak, ${s.have} ta bor`} · Yechim tanlash</span>
               </div>
-            </div>
+            </button>
           )}
           {p.repair > 0 && (
             <div className="ds-alert" data-tone="info" role="note">

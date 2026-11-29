@@ -9,6 +9,8 @@ import { categoryLabel, LOW_MARGIN, marginPct, sharePct, type ExpenseCategory } 
 import { groupThousands } from "@/lib/studio/orders";
 import { Button } from "../Button";
 import { dataChanged, useDataVersion } from "../data";
+import { EventProfitPanel } from "../EventProfit";
+import { OrderDetail } from "../OrderDetail";
 import { ExpenseDetail, ExpenseForm, type Expense } from "../ExpenseForm";
 import { StudioIcon } from "../icons";
 import { Illustration, StateBlock } from "../StateBlock";
@@ -47,7 +49,10 @@ export function ExpensesScreen() {
   const [data, setData] = useState<Overview | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [nonce, setNonce] = useState(0);
-  const [layer, setLayer] = useState<{ kind: "new" } | { kind: "edit"; expense: Expense } | { kind: "view"; id: string } | null>(null);
+  const [layer, setLayer] = useState<
+    { kind: "new"; orderId?: string } | { kind: "edit"; expense: Expense } | { kind: "view"; id: string } | { kind: "event"; orderId: string } | { kind: "order"; id: string } | null
+  >(null);
+  const [cat, setCat] = useState<ExpenseCategory | null>(null);
   const [toast, setToast] = useState<ToastMsg | null>(null);
   const [allItems, setAllItems] = useState(false);
   const [allEvents, setAllEvents] = useState(false);
@@ -121,11 +126,11 @@ export function ExpensesScreen() {
           <Hero data={data} />
           <div className="ds-xp-row">
             <Chart data={data} />
-            <Categories data={data} />
+            <Categories data={data} cat={cat} onCat={setCat} />
           </div>
           <div className="ds-xp-row">
-            <Recent data={data} all={allItems} onAll={() => setAllItems((v) => !v)} onOpen={(id) => setLayer({ kind: "view", id })} />
-            <EventProfits data={data} all={allEvents} onAll={() => setAllEvents((v) => !v)} />
+            <Recent data={data} cat={cat} onClear={() => setCat(null)} all={allItems} onAll={() => setAllItems((v) => !v)} onOpen={(id) => setLayer({ kind: "view", id })} />
+            <EventProfits data={data} all={allEvents} onAll={() => setAllEvents((v) => !v)} onOpen={(orderId) => setLayer({ kind: "event", orderId })} />
           </div>
         </>
       )}
@@ -137,6 +142,7 @@ export function ExpensesScreen() {
       {(layer?.kind === "new" || layer?.kind === "edit") && (
         <ExpenseForm
           expense={layer.kind === "edit" ? layer.expense : undefined}
+          orderId={layer.kind === "new" ? layer.orderId : undefined}
           onClose={() => setLayer(null)}
           onSaved={(e, created) => {
             setLayer(created ? null : { kind: "view", id: e.id });
@@ -168,6 +174,16 @@ export function ExpensesScreen() {
           }}
         />
       )}
+      {layer?.kind === "event" && (
+        <EventProfitPanel
+          orderId={layer.orderId}
+          onClose={() => setLayer(null)}
+          onOpenOrder={(id) => setLayer({ kind: "order", id })}
+          onAddExpense={(orderId) => setLayer({ kind: "new", orderId })}
+          onOpenExpense={(id) => setLayer({ kind: "view", id })}
+        />
+      )}
+      {layer?.kind === "order" && <OrderDetail id={layer.id} onClose={() => setLayer(null)} toast={setToast} />}
       <Toast toast={toast} onDone={() => setToast(null)} />
     </>
   );
@@ -352,31 +368,40 @@ function Chart({ data }: { data: Overview }) {
 }
 
 /* ── Kategoriyalar · May (490:9141) ── */
-function Categories({ data }: { data: Overview }) {
+/* Category rows filter the expense list (Figma 500:11539): the picked one sits on brand/subtle,
+   the rest dim; picking it again, or «Hammasi», clears the filter. */
+function Categories({ data, cat, onCat }: { data: Overview; cat: ExpenseCategory | null; onCat(c: ExpenseCategory | null): void }) {
   const total = data.kpi.expense;
   const max = Math.max(1, ...data.categories.map((c) => c.sum));
   return (
     <section className="ds-dcard ds-xp-side" aria-labelledby="xp-cat-h">
       <div className="ds-dcard-head">
         <h2 id="xp-cat-h">Kategoriyalar · {cap1(mName(data.month))}</h2>
+        {cat && (
+          <button type="button" className="ds-xp-link" onClick={() => onCat(null)}>
+            Hammasi
+          </button>
+        )}
       </div>
       <div className="ds-xp-total">
         <span className="ds-label ds-secondary">Jami xarajat</span>
         <span className="ds-h2">{groupThousands(total)} soʻm</span>
       </div>
       {data.categories.length ? (
-        <ul className="ds-xp-cats">
+        <ul className="ds-xp-cats" data-filtered={cat ? "" : undefined}>
           {data.categories.map((c) => (
-            <li key={c.category}>
-              <div>
-                <span>{categoryLabel(c.category)}</span>
-                <span>
-                  {groupThousands(c.sum)} <small>{sharePct(c.sum, total)}%</small>
+            <li key={c.category} data-on={cat === c.category ? "" : undefined}>
+              <button type="button" aria-pressed={cat === c.category} onClick={() => onCat(cat === c.category ? null : c.category)} aria-label={`${categoryLabel(c.category)}: ${groupThousands(c.sum)} soʻm, ${sharePct(c.sum, total)}% — roʻyxatni filtrlash`}>
+                <div>
+                  <span>{categoryLabel(c.category)}</span>
+                  <span>
+                    {groupThousands(c.sum)} <small>{sharePct(c.sum, total)}%</small>
+                  </span>
+                </div>
+                <span className="ds-xp-track" aria-hidden>
+                  <i data-cat={c.category} style={{ width: `${(c.sum / max) * 90}%` }} />
                 </span>
-              </div>
-              <span className="ds-xp-track" aria-hidden>
-                <i data-cat={c.category} style={{ width: `${(c.sum / max) * 90}%` }} />
-              </span>
+              </button>
             </li>
           ))}
         </ul>
@@ -388,16 +413,24 @@ function Categories({ data }: { data: Overview }) {
 }
 
 /* ── Oxirgi xarajatlar (490:9190) ── */
-function Recent({ data, all, onAll, onOpen }: { data: Overview; all: boolean; onAll(): void; onOpen(id: string): void }) {
-  const rows = all ? data.items : data.items.slice(0, LIST);
+function Recent({ data, cat, onClear, all, onAll, onOpen }: { data: Overview; cat: ExpenseCategory | null; onClear(): void; all: boolean; onAll(): void; onOpen(id: string): void }) {
+  const filtered = cat ? data.items.filter((e) => e.category === cat) : data.items;
+  const rows = cat || all ? filtered : filtered.slice(0, LIST);
+  const sum = filtered.reduce((s, e) => s + e.amount, 0);
   return (
-    <section className="ds-dcard ds-xp-list" aria-labelledby="xp-list-h">
+    <section className="ds-dcard ds-xp-list" aria-labelledby="xp-list-h" aria-live="polite">
       <div className="ds-dcard-head">
-        <h2 id="xp-list-h">Oxirgi xarajatlar</h2>
-        {data.count > LIST && (
-          <button type="button" className="ds-xp-link" onClick={onAll} aria-expanded={all}>
-            {all ? "Qisqaroq" : `Hammasi · ${data.count}`}
+        <h2 id="xp-list-h">{cat ? `${categoryLabel(cat)} · ${cap1(mName(data.month))} · ${filtered.length} ta yozuv` : "Oxirgi xarajatlar"}</h2>
+        {cat ? (
+          <button type="button" className="ds-xp-link" onClick={onClear}>
+            Filtrni tozalash
           </button>
+        ) : (
+          data.count > LIST && (
+            <button type="button" className="ds-xp-link" onClick={onAll} aria-expanded={all}>
+              {all ? "Qisqaroq" : `Hammasi · ${data.count}`}
+            </button>
+          )
         )}
       </div>
       {rows.length ? (
@@ -438,6 +471,16 @@ function Recent({ data, all, onAll, onOpen }: { data: Overview; all: boolean; on
               </tr>
             ))}
           </tbody>
+          {cat && (
+            <tfoot>
+              <tr>
+                <td colSpan={3}>Jami · {categoryLabel(cat)}</td>
+                <td className="c-sum" data-num>
+                  {groupThousands(sum)} soʻm
+                </td>
+              </tr>
+            </tfoot>
+          )}
         </table>
       ) : (
         <p className="ds-body ds-secondary">Bu oy xarajat yozilmagan</p>
@@ -455,7 +498,7 @@ export function CategoryPill({ category }: { category: ExpenseCategory }) {
 }
 
 /* ── Tadbirlar foydasi (490:9254): order total − linked expenses ── */
-function EventProfits({ data, all, onAll }: { data: Overview; all: boolean; onAll(): void }) {
+function EventProfits({ data, all, onAll, onOpen }: { data: Overview; all: boolean; onAll(): void; onOpen(orderId: string): void }) {
   const rows = all ? data.events : data.events.slice(0, EVENTS);
   return (
     <section className="ds-dcard ds-xp-side" aria-labelledby="xp-ev-h">
@@ -474,6 +517,7 @@ function EventProfits({ data, all, onAll }: { data: Overview; all: boolean; onAl
             const low = m !== null && m < LOW_MARGIN;
             return (
               <li key={e.id}>
+                <button type="button" className="ds-xp-evbtn" onClick={() => onOpen(e.id)} aria-label={`${e.client}: foyda ${groupThousands(e.profit)} soʻm${m !== null ? `, marja ${m}%` : ""}`}>
                 <div className="x-top">
                   <span className="x-who">
                     <span>{e.client}</span>
@@ -487,6 +531,7 @@ function EventProfits({ data, all, onAll }: { data: Overview; all: boolean; onAl
                 <p className="ds-body-sm ds-tertiary">
                   Tushum {groupThousands(e.total)} · xarajat {groupThousands(e.expense)}
                 </p>
+                </button>
               </li>
             );
           })}

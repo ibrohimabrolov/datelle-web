@@ -15,7 +15,7 @@ import { SettingsLink } from "../Shell";
 import { StaffForm, StaffPanel, TaskForm, TaskPanel } from "../TeamForms";
 import { Toast, type ToastMsg } from "../Toast";
 
-export type Staff = { id: string; name: string; role: string; phone: string | null; telegram: string | null };
+export type Staff = { id: string; name: string; role: string; phone: string | null; telegram: string | null; linked?: boolean };
 export type Task = { id: string; orderId: string | null; kind: string; day: string; startsAt: string; endsAt: string | null; place: string | null; note: string | null; eventType: string | null; client: string | null; staffIds: string[] };
 export type WeekOrder = { id: string; client: string; venue: string | null; eventType: string; date: string };
 export type Week = { today: string; week: string; days: string[]; staff: Staff[]; orders: WeekOrder[]; tasks: Task[]; hasAny: boolean };

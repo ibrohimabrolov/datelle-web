@@ -476,6 +476,12 @@ export const staff = pgTable(
     role: text("role").notNull(), // Bosh dekorator · Florist · Montajchi · Haydovchi · Yordamchi (free text)
     phone: text("phone"),
     telegram: text("telegram"), // username without @
+    /* Bot link (Jamoa jadvali 2-bosqich): the owner shares t.me/<bot>?start=staff_<token>; opening it
+       binds this crew member's Telegram account, so tasks and reminders reach them in the bot. */
+    telegramId: bigint("telegram_id", { mode: "number" }),
+    linkedAt: ts("linked_at"),
+    linkTokenHash: text("link_token_hash").unique(), // sha256; raw token only in the link
+    linkExpiresAt: ts("link_expires_at"),
     createdBy: uuid("created_by").notNull().references(() => users.id),
     createdAt: ts("created_at").notNull().defaultNow(),
     deletedAt: ts("deleted_at"),
@@ -510,6 +516,11 @@ export const taskStaff = pgTable(
     taskId: uuid("task_id").notNull().references(() => tasks.id, { onDelete: "cascade" }),
     staffId: uuid("staff_id").notNull().references(() => staff.id, { onDelete: "cascade" }),
     createdAt: ts("created_at").notNull().defaultNow(),
+    /* Telegram round-trip: sent → Tasdiqladi / Bora olmayman → Bajarildi. A changed time resets it. */
+    notifiedAt: ts("notified_at"),
+    confirmedAt: ts("confirmed_at"),
+    declinedAt: ts("declined_at"),
+    doneAt: ts("done_at"),
   },
   (t) => [primaryKey({ columns: [t.taskId, t.staffId] }), index("task_staff_staff_idx").on(t.staffId)],
 );
@@ -565,4 +576,26 @@ export const files = pgTable(
     createdAt: ts("created_at").notNull().defaultNow(),
   },
   (t) => [index("files_studio_idx").on(t.studioId, t.createdAt), check("files_size", sql`${t.size} > 0 and ${t.size} <= 2097152`)],
+);
+
+/* Rekvizit · yetishmovchilik (Figma 495:10209): how a shortage on a day was solved.
+   swap moves bookings to another item (no row needed); rent and agreed cover `qty` units on `day`,
+   so the shortage shows as solved while covered ≥ missing (more bookings later reopen it). */
+export const propFixKind = pgEnum("prop_fix_kind", ["rent", "agreed"]);
+export const propFixes = pgTable(
+  "prop_fixes",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    studioId: uuid("studio_id").notNull().references(() => studios.id, { onDelete: "cascade" }),
+    propId: uuid("prop_id").notNull().references(() => props.id, { onDelete: "cascade" }),
+    day: date("day", { mode: "string" }).notNull(),
+    kind: propFixKind("kind").notNull(),
+    qty: integer("qty").notNull(),
+    expenseId: uuid("expense_id").references(() => expenses.id, { onDelete: "set null" }), // rent → the Ijara expense
+    note: text("note"),
+    createdBy: uuid("created_by").notNull().references(() => users.id),
+    createdAt: ts("created_at").notNull().defaultNow(),
+    deletedAt: ts("deleted_at"),
+  },
+  (t) => [index("prop_fixes_prop_day_idx").on(t.propId, t.day), check("prop_fixes_qty", sql`${t.qty} > 0`)],
 );

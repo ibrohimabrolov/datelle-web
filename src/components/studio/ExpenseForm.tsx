@@ -32,13 +32,13 @@ const SelectChevron = () => <StudioIcon name="chevron-down" size={20} />;
 
 /* Figma S9 · Xarajatlar · qoʻshish (modal 480, 499:11777): Summa · Kategoriya chips · Nima uchun · Tadbir · Sana + Kim toʻladi · Bekor / Qoʻshish.
    The same dialog edits an existing expense (title "Xarajatni tahrirlash", primary "Saqlash"). */
-export function ExpenseForm({ expense, onClose, onSaved }: { expense?: Expense; onClose(): void; onSaved(e: Expense, created: boolean): void }) {
+export function ExpenseForm({ expense, orderId: presetOrder, onClose, onSaved }: { expense?: Expense; orderId?: string; onClose(): void; onSaved(e: Expense, created: boolean): void }) {
   const ctx = useStudio();
   const [opts, setOpts] = useState<Options | null>(null);
   const [amount, setAmount] = useState<number | null>(expense?.amount ?? null);
   const [category, setCategory] = useState<ExpenseCategory | null>(expense?.category ?? null);
   const [title, setTitle] = useState(expense?.title ?? "");
-  const [orderId, setOrderId] = useState<string>(expense?.order?.id ?? "");
+  const [orderId, setOrderId] = useState<string>(expense?.order?.id ?? presetOrder ?? "");
   const [spentOn, setSpentOn] = useState(expense?.date ?? todayISO());
   const [paidBy, setPaidBy] = useState<string>(expense ? (expense.paidBy?.id ?? "") : (ctx?.me.user.id ?? ""));
   const [receipt, setReceipt] = useState<Photo>(expense?.receipt ?? null);
