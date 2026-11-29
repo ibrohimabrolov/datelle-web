@@ -4,6 +4,7 @@
 import { MONTHS, WD_SHORT, dayNum, weekdayIdx } from "@/lib/dates";
 import { eventLabel } from "@/lib/studio/calendar";
 import { FIELD_LABEL, missingKeyFields, type ParsedOrder } from "@/lib/studio/parseOrder";
+import { BRAND } from "@/config/brand";
 
 /* ——— Bot API shapes we use (subset) ——— */
 export type TgChat = { id: number; type: "private" | "group" | "supergroup" | "channel" };
@@ -52,7 +53,7 @@ export const COPY = {
     "<b>Mijoz yozishmasidan buyurtma</b>",
     "Mijoz xabarlarini shu yerga forward qiling — sana, telefon va summani oʻzim ajrataman, siz faqat tekshirib saqlaysiz.",
     "",
-    "Savol boʻlsa — @floreal_uz",
+    `Savol boʻlsa — @${BRAND.supportUsername}`,
   ].join("\n"),
   groupOnly: "Men faqat shaxsiy chatda ishlayman.",
   loginAsk: (code: string) =>
