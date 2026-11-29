@@ -5,6 +5,7 @@ import { addDays, addMonths, isISODate, monthDates, todayISO } from "@/lib/dates
 import { CATEGORY_SLUGS, type ExpenseCategory } from "@/lib/studio/expenses";
 import { db, schema } from "../db";
 import { HttpError } from "../http";
+import { assertFile, fileUrl } from "./files";
 import { audit, type StudioCtx } from "./auth";
 
 /* Xarajatlar (Figma 10 · Xarajatlar) — owner only, like Dashboard (MVP-SCOPE: managers don't see money totals).
@@ -24,6 +25,7 @@ const fields = {
   orderId: z.string().regex(UUID_RE, "Tadbir topilmadi").nullable().optional(),
   spentOn: z.string().refine(isISODate, "Sana notoʻgʻri"),
   paidBy: z.string().regex(UUID_RE, "Aʼzo topilmadi").nullable().optional(),
+  receiptFileId: z.string().regex(UUID_RE, "Rasm topilmadi").nullable().optional(), // chek rasmi (POST /api/panel/files?kind=receipt)
 };
 export const createSchema = z.object(fields);
 export const patchSchema = z.object(fields).partial();
@@ -36,7 +38,8 @@ function checkDate(iso: string) {
   if (iso < addDays(t, -730)) throw new HttpError(422, "validation", "Sana 2 yil oraligʻida boʻlsin", { fields: { spentOn: "Sana 2 yil oraligʻida boʻlsin" } });
 }
 
-async function checkRefs(ctx: StudioCtx, input: { orderId?: string | null; paidBy?: string | null }) {
+async function checkRefs(ctx: StudioCtx, input: { orderId?: string | null; paidBy?: string | null; receiptFileId?: string | null }) {
+  if (input.receiptFileId) await assertFile(ctx.studio.id, input.receiptFileId, "receipt");
   if (input.orderId) {
     const [o] = await db
       .select({ id: schema.orders.id })
@@ -56,12 +59,12 @@ async function checkRefs(ctx: StudioCtx, input: { orderId?: string | null; paidB
 type Row = {
   id: string; amount: string; category: ExpenseCategory; title: string; spent_on: string; created_at: string;
   order_id: string | null; client: string | null; venue: string | null; event_date: string | null;
-  paid_by: string | null; paid_by_name: string | null; created_by_name: string | null;
+  paid_by: string | null; paid_by_name: string | null; created_by_name: string | null; receipt_file_id: string | null;
 };
 const rowSelect = sql`
   select e.id, e.amount, e.category, e.title, e.spent_on::text, e.created_at,
          e.order_id, o.client_name as client, o.venue, o.event_date::text as event_date,
-         e.paid_by, pu.name as paid_by_name, cu.name as created_by_name
+         e.paid_by, pu.name as paid_by_name, cu.name as created_by_name, e.receipt_file_id
   from expenses e
   left join orders o on o.id = e.order_id
   left join users pu on pu.id = e.paid_by
@@ -76,6 +79,7 @@ const toItem = (r: Row) => ({
   order: r.order_id ? { id: r.order_id, client: r.client ?? "", venue: r.venue, date: r.event_date ?? "" } : null,
   paidBy: r.paid_by ? { id: r.paid_by, name: r.paid_by_name ?? "" } : null,
   createdBy: r.created_by_name,
+  receipt: r.receipt_file_id ? { id: r.receipt_file_id, url: fileUrl(r.receipt_file_id)! } : null,
 });
 export type ExpenseItem = ReturnType<typeof toItem>;
 
@@ -218,6 +222,7 @@ export async function createExpense(ctx: StudioCtx, input: z.infer<typeof create
         spentOn: input.spentOn,
         orderId: input.orderId ?? null,
         paidBy: input.paidBy === undefined ? ctx.user.id : input.paidBy,
+        receiptFileId: input.receiptFileId ?? null,
         createdBy: ctx.user.id,
       })
       .returning({ id: schema.expenses.id });
@@ -233,7 +238,7 @@ export async function patchExpense(ctx: StudioCtx, id: string, input: z.infer<ty
   await checkRefs(ctx, input);
   const old: Record<keyof typeof input, unknown> = {
     amount: before.amount, category: before.category, title: before.title, spentOn: before.date,
-    orderId: before.order?.id ?? null, paidBy: before.paidBy?.id ?? null,
+    orderId: before.order?.id ?? null, paidBy: before.paidBy?.id ?? null, receiptFileId: before.receipt?.id ?? null,
   };
   const changed: Record<string, [unknown, unknown]> = {};
   for (const [k, v] of Object.entries(input) as [keyof typeof input, unknown][]) {

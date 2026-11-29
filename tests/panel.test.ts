@@ -1465,3 +1465,113 @@ describe("obuna", () => {
     assert.deepEqual(rows.map((r) => r.action), ["payment", "payment", "void", "void", "trial"]);
   });
 });
+
+/* Rasmlar — logo, chek, rekvizit rasmi. Raw image body, magic-byte check, members-only reads. */
+describe("files", () => {
+  const png = async (w = 32, h = 32) => {
+    const { deflateSync, crc32 } = await import("node:zlib");
+    const chunk = (type: string, data: Buffer) => {
+      const len = Buffer.alloc(4);
+      len.writeUInt32BE(data.length);
+      const td = Buffer.concat([Buffer.from(type), data]);
+      const crc = Buffer.alloc(4);
+      crc.writeUInt32BE(crc32(td));
+      return Buffer.concat([len, td, crc]);
+    };
+    const ihdr = Buffer.alloc(13);
+    ihdr.writeUInt32BE(w, 0);
+    ihdr.writeUInt32BE(h, 4);
+    ihdr[8] = 8;
+    ihdr[9] = 2;
+    const raw = Buffer.alloc((w * 3 + 1) * h, 0x7f);
+    for (let y = 0; y < h; y++) raw[y * (w * 3 + 1)] = 0;
+    return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk("IHDR", ihdr), chunk("IDAT", deflateSync(raw)), chunk("IEND", Buffer.alloc(0))]);
+  };
+  const upload = (c: Client, kind: string, data: Buffer, opts: { type?: string; origin?: string | null; studio?: string } = {}) =>
+    fetch(`${BASE}/api/panel/files?kind=${kind}`, {
+      method: "POST",
+      headers: {
+        "content-type": opts.type ?? "image/png",
+        cookie: c.cookie,
+        ...(opts.origin === null ? {} : { origin: opts.origin ?? BASE }),
+        ...(opts.studio ? { "x-studio-id": opts.studio } : {}),
+      },
+      body: new Uint8Array(data),
+    }).then(async (r) => ({ status: r.status, json: await r.json().catch(() => null) }));
+
+  test("upload → attach (logo, receipt, prop photo) → served only to members; type, origin, role, tenancy", async () => {
+    const owner = new Client();
+    await owner.devLogin(tgId(), "Rasm Ega");
+    const studioId = (await owner.req("/api/panel/onboarding", { body: { name: "Rasm Studio", category: "dekor", dailyCapacity: 3 } })).json.studio.id;
+    const stranger = new Client();
+    await stranger.devLogin(tgId(), "Begona");
+    await stranger.req("/api/panel/onboarding", { body: { name: "Begona Studio", category: "dekor", dailyCapacity: 3 } });
+    const img = await png();
+
+    // guards
+    assert.equal((await upload(owner, "logo", img, { origin: null })).status, 403);
+    assert.equal((await upload(owner, "logo", img, { origin: "https://evil.example" })).status, 403);
+    assert.equal((await upload(owner, "logo", Buffer.from("<svg xmlns='http://www.w3.org/2000/svg'/>"), { type: "image/svg+xml" })).status, 415);
+    assert.equal((await upload(owner, "logo", Buffer.from("<svg xmlns='http://www.w3.org/2000/svg'/>"))).status, 415); // lies about type
+    assert.equal((await upload(owner, "avatar", img)).status, 422);
+    assert.equal((await upload(new Client(), "logo", img)).status, 401);
+
+    // logo
+    const up = await upload(owner, "logo", img);
+    assert.equal(up.status, 201, JSON.stringify(up.json));
+    assert.deepEqual([up.json.width, up.json.height], [32, 32]);
+    const get = await fetch(BASE + up.json.url, { headers: { cookie: owner.cookie } });
+    assert.equal(get.status, 200);
+    assert.equal(get.headers.get("content-type"), "image/png");
+    assert.equal(get.headers.get("x-content-type-options"), "nosniff");
+    assert.equal(Buffer.from(await get.arrayBuffer()).length, img.length);
+    assert.equal((await fetch(BASE + up.json.url, { headers: { cookie: stranger.cookie } })).status, 404);
+    assert.equal((await fetch(BASE + up.json.url)).status, 401);
+    assert.equal((await owner.req("/api/panel/studio/logo", { method: "PUT", body: { fileId: up.json.id } })).status, 200);
+    const me = await owner.req("/api/panel/me");
+    assert.equal(me.json.studios.find((s: { id: string }) => s.id === studioId).logo, up.json.url);
+    // another studio's file can't become this logo
+    const foreign = await upload(stranger, "logo", img);
+    assert.equal((await owner.req("/api/panel/studio/logo", { method: "PUT", body: { fileId: foreign.json.id } })).status, 422);
+
+    // a manager can't touch the logo but can add receipts
+    const inv = await owner.req("/api/panel/invites", { body: {} });
+    const mgr = new Client();
+    await mgr.devLogin(tgId(), "Menejer");
+    await mgr.req("/api/panel/invites/accept", { body: { token: /(?:inv_|[?&]t=)([A-Za-z0-9_-]+)/.exec(inv.json.link)![1] } });
+    assert.equal((await upload(mgr, "logo", img, { studio: studioId })).status, 403);
+    assert.equal((await mgr.req("/api/panel/studio/logo", { method: "PUT", body: { fileId: null }, headers: { "x-studio-id": studioId } })).status, 403);
+    assert.equal((await fetch(BASE + up.json.url, { headers: { cookie: mgr.cookie } })).status, 200); // members see the logo
+
+    // receipt on an expense (owner-only page)
+    const today = new Date(Date.now() + 5 * 3600_000).toISOString().slice(0, 10);
+    const rc = await upload(owner, "receipt", img);
+    const xp = await owner.req("/api/panel/expenses", { body: { amount: 150_000, category: "gullar", title: "Atirgul", spentOn: today, receiptFileId: rc.json.id } });
+    assert.equal(xp.status, 201, JSON.stringify(xp.json));
+    assert.equal(xp.json.expense.receipt.id, rc.json.id);
+    // wrong kind or foreign file is refused
+    assert.equal((await owner.req("/api/panel/expenses", { body: { amount: 1, category: "gullar", title: "Atirgul", spentOn: today, receiptFileId: up.json.id } })).status, 422);
+    const cleared = await owner.req(`/api/panel/expenses/${xp.json.expense.id}`, { method: "PATCH", body: { receiptFileId: null } });
+    assert.equal(cleared.json.expense.receipt, null);
+
+    // prop photo
+    const ph = await upload(mgr, "prop", img, { studio: studioId });
+    assert.equal(ph.status, 201);
+    const prop = await mgr.req("/api/panel/props", { body: { name: "Shisha vaza", category: "vazalar", total: 10, photoFileId: ph.json.id }, headers: { "x-studio-id": studioId } });
+    assert.equal(prop.status, 201, JSON.stringify(prop.json));
+    assert.equal(prop.json.prop.photo.id, ph.json.id);
+
+    // smeta still renders with the logo
+    const o = await owner.req("/api/panel/orders", { body: { clientName: "Kamola", clientPhone: "+998901234567", eventDate: today, eventType: "toy", total: 1_000_000 } });
+    const pdf = await fetch(`${BASE}/api/panel/orders/${o.json.order?.id ?? o.json.id}/smeta`, { headers: { cookie: owner.cookie } });
+    assert.equal(pdf.status, 200);
+    assert.equal(pdf.headers.get("content-type"), "application/pdf");
+
+    // orphan purge keeps referenced files only (simulate a day passing)
+    await pool.query("update files set created_at = now() - interval '2 days' where studio_id = $1", [studioId]);
+    await pool.query(`delete from files f where f.studio_id = $1 and not exists (select 1 from studios s where s.logo_file_id = f.id)
+      and not exists (select 1 from expenses e where e.receipt_file_id = f.id) and not exists (select 1 from props p where p.photo_file_id = f.id)`, [studioId]);
+    const { rows } = await pool.query("select kind from files where studio_id = $1 order by kind", [studioId]);
+    assert.deepEqual(rows.map((r) => r.kind), ["logo", "prop"]);
+  });
+});

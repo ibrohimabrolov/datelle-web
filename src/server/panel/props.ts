@@ -5,6 +5,7 @@ import { addDays, todayISO } from "@/lib/dates";
 import { PROP_SLUGS, propCategory, propState, type PropCategory } from "@/lib/studio/props";
 import { db, schema } from "../db";
 import { HttpError } from "../http";
+import { assertFile, fileUrl } from "./files";
 import { audit, type StudioCtx } from "./auth";
 
 /* Rekvizit (Figma 08 · Rekvizit) — owner and manager (stock, not money).
@@ -22,6 +23,7 @@ const fields = {
   total: qty("Soni"),
   code: z.string().trim().max(16, "Koʻpi bilan 16 ta belgi").regex(/^[\p{L}\p{N}-]*$/u, "Faqat harf, raqam va «-»").optional().transform((v) => v?.toUpperCase() || undefined),
   note: z.string().trim().max(300, "Koʻpi bilan 300 ta belgi").optional().transform((v) => v || null),
+  photoFileId: z.string().regex(UUID_RE, "Rasm topilmadi").nullable().optional(), // POST /api/panel/files?kind=prop
 };
 export const createSchema = z.object(fields);
 export const patchSchema = z.object(fields).partial();
@@ -78,6 +80,7 @@ function summarize(p: PropRow, bookings: BookingRow[], today: string) {
     });
   const item = {
     id: p.id, name: p.name, code: p.code, category: p.category as PropCategory, note: p.note,
+    photo: p.photoFileId ? { id: p.photoFileId, url: fileUrl(p.photoFileId)! } : null,
     total: p.total, repair: p.repair, out: out - overdue, overdue, stock: Math.max(0, stock),
   };
   return { item: { ...item, state: propState({ total: p.total, stock: item.stock, out: item.out, overdue, repair: p.repair }) }, shortages };
@@ -176,13 +179,14 @@ const codeTaken = () => new HttpError(422, "validation", "Bu kod band", { fields
 const isUnique = (e: unknown) => (e as { cause?: { code?: string }; code?: string }).cause?.code === "23505" || (e as { code?: string }).code === "23505";
 
 export async function createProp(ctx: StudioCtx, input: z.infer<typeof createSchema>) {
+  await assertFile(ctx.studio.id, input.photoFileId, "prop");
   for (let attempt = 0; ; attempt++) {
     const code = input.code ?? (await nextCode(ctx.studio.id, input.category));
     try {
       const id = await db.transaction(async (tx) => {
         const [p] = await tx
           .insert(schema.props)
-          .values({ studioId: ctx.studio.id, name: input.name, category: input.category, total: input.total, code, note: input.note, createdBy: ctx.user.id })
+          .values({ studioId: ctx.studio.id, name: input.name, category: input.category, total: input.total, code, note: input.note, photoFileId: input.photoFileId ?? null, createdBy: ctx.user.id })
           .returning({ id: schema.props.id });
         await audit(tx, { studioId: ctx.studio.id, actorId: ctx.user.id, entity: "prop", entityId: p.id, action: "create", diff: { name: input.name, total: input.total, code } });
         return p.id;
@@ -201,7 +205,8 @@ export async function patchProp(ctx: StudioCtx, id: string, input: z.infer<typeo
   if (input.total !== undefined && input.total < prop.repair + prop.out + prop.overdue) {
     throw new HttpError(422, "validation", "Soni kam", { fields: { total: `Kamida ${prop.repair + prop.out + prop.overdue} — shuncha tadbirda yoki taʼmirda` } });
   }
-  const old = { name: prop.name, category: prop.category, total: prop.total, code: prop.code, note: prop.note };
+  await assertFile(ctx.studio.id, input.photoFileId, "prop");
+  const old = { name: prop.name, category: prop.category, total: prop.total, code: prop.code, note: prop.note, photoFileId: prop.photo?.id ?? null };
   const changed: Record<string, [unknown, unknown]> = {};
   for (const [k, v] of Object.entries(input) as [keyof typeof old, unknown][]) {
     if (v === undefined) continue;

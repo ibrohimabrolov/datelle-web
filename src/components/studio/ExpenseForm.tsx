@@ -10,6 +10,7 @@ import { Field, MoneyInput } from "./Fields";
 import { StudioIcon } from "./icons";
 import { ConfirmDialog, Menu, Modal } from "./Modal";
 import { Overlay } from "./Overlay";
+import { PhotoField, PhotoView, type Photo } from "./Photo";
 import { useStudio } from "./PanelProvider";
 
 export type Expense = {
@@ -22,6 +23,7 @@ export type Expense = {
   order: { id: string; client: string; venue: string | null; date: string } | null;
   paidBy: { id: string; name: string } | null;
   createdBy: string | null;
+  receipt: { id: string; url: string } | null;
 };
 type Options = { orders: { id: string; client: string; venue: string | null; date: string }[]; members: { id: string; name: string; role: string }[] };
 
@@ -39,6 +41,8 @@ export function ExpenseForm({ expense, onClose, onSaved }: { expense?: Expense; 
   const [orderId, setOrderId] = useState<string>(expense?.order?.id ?? "");
   const [spentOn, setSpentOn] = useState(expense?.date ?? todayISO());
   const [paidBy, setPaidBy] = useState<string>(expense ? (expense.paidBy?.id ?? "") : (ctx?.me.user.id ?? ""));
+  const [receipt, setReceipt] = useState<Photo>(expense?.receipt ?? null);
+  const [uploading, setUploading] = useState(false);
   const [busy, setBusy] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [err, setErr] = useState<string | null>(null);
@@ -67,7 +71,7 @@ export function ExpenseForm({ expense, onClose, onSaved }: { expense?: Expense; 
           setBusy(true);
           setErr(null);
           setErrors({});
-          const payload = { amount: amount ?? 0, category, title, orderId: orderId || null, spentOn, paidBy: paidBy || null };
+          const payload = { amount: amount ?? 0, category, title, orderId: orderId || null, spentOn, paidBy: paidBy || null, receiptFileId: receipt?.id ?? null };
           try {
             const r = expense
               ? await api<{ expense: Expense }>(`/api/panel/expenses/${expense.id}`, { method: "PATCH", body: payload })
@@ -143,6 +147,8 @@ export function ExpenseForm({ expense, onClose, onSaved }: { expense?: Expense; 
           </Field>
         </div>
 
+        <PhotoField kind="receipt" value={receipt} onChange={setReceipt} onBusy={setUploading} title="Chek rasmini qoʻshish" done="Chek qoʻshildi" />
+
         {err && (
           <p className="ds-alert" role="alert">
             {err}
@@ -152,7 +158,7 @@ export function ExpenseForm({ expense, onClose, onSaved }: { expense?: Expense; 
           <Button variant="ghost" onClick={onClose} disabled={busy}>
             Bekor
           </Button>
-          <Button type="submit" loading={busy} disabled={!amount || !category || title.trim().length < 2}>
+          <Button type="submit" loading={busy} disabled={uploading || !amount || !category || title.trim().length < 2}>
             {expense ? "Saqlash" : "Qoʻshish"}
           </Button>
         </div>
@@ -226,6 +232,7 @@ export function ExpenseDetail({ id, onClose, onEdit, onDeleted }: { id: string; 
               <dd>{addedLabel}</dd>
             </div>
           </dl>
+          <PhotoView label="Chek" photo={expense.receipt} alt={`Chek: ${expense.title}`} />
           <div className="ds-sticky-foot">
             <div className="ds-two">
               <Button variant="secondary" size="l" onClick={() => setConfirm(true)}>

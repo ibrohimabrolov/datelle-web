@@ -12,6 +12,7 @@ import { docDate, docEvent, docMoney, METHOD_DOC, SMETA_COPY, type DocLang } fro
 
 export type SmetaData = {
   studio: string;
+  logo?: { mime: string; data: Uint8Array } | null; // studio logo (PNG/JPEG), drawn left of the name
   contact?: string | null; // "@username" of the studio member who sends it
   code: string;
   issued: string; // ISO
@@ -94,8 +95,22 @@ export async function renderSmeta(d: SmetaData, lang: DocLang): Promise<Uint8Arr
 
   /* ── header: studio left, document id right ── */
   let y = H - M - 20;
-  const nameLines = wrap(d.studio, semi, 22, 320, 2);
-  nameLines.forEach((l, i) => text(page, l, M, y - i * 28, 22, semi));
+  // Logo: 40pt square box, kept in proportion, aligned with the first name line
+  let nx = M;
+  if (d.logo && (d.logo.mime === "image/png" || d.logo.mime === "image/jpeg")) {
+    try {
+      const img = d.logo.mime === "image/png" ? await pdf.embedPng(d.logo.data) : await pdf.embedJpg(d.logo.data);
+      const k = Math.min(40 / img.width, 40 / img.height);
+      const w = img.width * k;
+      const h = img.height * k;
+      page.drawImage(img, { x: M + (40 - w) / 2, y: y - 12 + (40 - h) / 2, width: w, height: h });
+      nx = M + 52;
+    } catch {
+      // a broken image must never block the document
+    }
+  }
+  const nameLines = wrap(d.studio, semi, 22, 320 - (nx - M), 2);
+  nameLines.forEach((l, i) => text(page, l, nx, y - i * 28, 22, semi));
   right(t.title.toUpperCase(), W - M, y + 6, 10, semi, C.tertiary);
   right(`№ ${d.code}`, W - M, y - 10, 12, semi);
   right(`${t.issued}: ${docDate(d.issued, lang)}`, W - M, y - 26, 9.5, reg, C.tertiary);

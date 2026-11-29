@@ -108,6 +108,7 @@ export async function memberships(userId: string) {
       name: schema.studios.name,
       category: schema.studios.category,
       dailyCapacity: schema.studios.dailyCapacity,
+      logoFileId: schema.studios.logoFileId,
       role: schema.studioMembers.role,
       remindersOn: schema.studioMembers.remindersOn,
     })

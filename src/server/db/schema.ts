@@ -1,7 +1,10 @@
 import { sql } from "drizzle-orm";
 import {
-  bigint, boolean, check, date, index, integer, jsonb, numeric, pgEnum, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid,
+  type AnyPgColumn,
+  bigint, boolean, check, customType, date, index, integer, jsonb, numeric, pgEnum, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid,
 } from "drizzle-orm/pg-core";
+
+const bytea = customType<{ data: Buffer; driverData: Buffer }>({ dataType: () => "bytea" });
 
 /* ───────────────────────────────────────────────
    Floreal — Postgres schema (v1)
@@ -221,6 +224,7 @@ export const studios = pgTable(
     vendorId: uuid("vendor_id").references(() => vendors.id, { onDelete: "set null" }), // future link to the marketplace
     plan: studioPlan("plan").notNull().default("founding"),
     trialEndsAt: date("trial_ends_at", { mode: "string" }),
+    logoFileId: uuid("logo_file_id").references((): AnyPgColumn => files.id, { onDelete: "set null" }),
     createdAt: ts("created_at").notNull().defaultNow(),
     updatedAt: ts("updated_at").notNull().defaultNow(),
   },
@@ -396,6 +400,7 @@ export const expenses = pgTable(
     title: text("title").notNull(), // "Nima uchun": Atirgul, 300 dona
     spentOn: date("spent_on", { mode: "string" }).notNull(),
     paidBy: uuid("paid_by").references(() => users.id, { onDelete: "set null" }), // "Kim toʻladi" — a studio member
+    receiptFileId: uuid("receipt_file_id").references((): AnyPgColumn => files.id, { onDelete: "set null" }), // chek rasmi
     createdBy: uuid("created_by").notNull().references(() => users.id),
     createdAt: ts("created_at").notNull().defaultNow(),
     updatedAt: ts("updated_at").notNull().defaultNow(),
@@ -423,6 +428,7 @@ export const props = pgTable(
     total: integer("total").notNull(),
     repair: integer("repair").notNull().default(0),
     note: text("note"),
+    photoFileId: uuid("photo_file_id").references((): AnyPgColumn => files.id, { onDelete: "set null" }),
     createdBy: uuid("created_by").notNull().references(() => users.id),
     createdAt: ts("created_at").notNull().defaultNow(),
     updatedAt: ts("updated_at").notNull().defaultNow(),
@@ -534,4 +540,29 @@ export const subscriptionPayments = pgTable(
     check("subscription_payments_amount_nonneg", sql`${t.amount} >= 0`),
     check("subscription_payments_period", sql`${t.periodTo} >= ${t.periodFrom}`),
   ],
+);
+
+/* ───────────────────────────────────────────────
+   Uploaded images (studio logo, expense receipt, prop photo). Bytes live in Postgres on purpose:
+   one place to back up and to move when the database moves to Uzbekistan. Images are resized
+   in the browser first (logo 512 PNG, photos ≤1600 JPEG), so rows stay ~50–300 KB.
+   A file nobody references for a day is purged by the daily cron (replaced logos, abandoned forms).
+   ─────────────────────────────────────────────── */
+export const fileKind = pgEnum("file_kind", ["logo", "receipt", "prop"]);
+
+export const files = pgTable(
+  "files",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    studioId: uuid("studio_id").notNull().references(() => studios.id, { onDelete: "cascade" }),
+    kind: fileKind("kind").notNull(),
+    mime: text("mime").notNull(), // image/png | image/jpeg | image/webp — checked against magic bytes
+    size: integer("size").notNull(),
+    width: integer("width"),
+    height: integer("height"),
+    data: bytea("data").notNull(),
+    createdBy: uuid("created_by").notNull().references(() => users.id),
+    createdAt: ts("created_at").notNull().defaultNow(),
+  },
+  (t) => [index("files_studio_idx").on(t.studioId, t.createdAt), check("files_size", sql`${t.size} > 0 and ${t.size} <= 2097152`)],
 );

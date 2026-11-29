@@ -11,8 +11,9 @@ import { Field } from "./Fields";
 import { StudioIcon } from "./icons";
 import { ConfirmDialog, Menu, Modal } from "./Modal";
 import { Overlay } from "./Overlay";
+import { PhotoTile, type Photo } from "./Photo";
 import type { ToastMsg } from "./Toast";
-import { catIcon, dShort, type PropItem } from "./screens/Rekvizit";
+import { dShort, PropThumb, type PropItem } from "./screens/Rekvizit";
 
 type Booking = { id: string; orderId: string; client: string; venue: string | null; eventType: string; date: string; qty: number; outstanding: number; accounted: number; short: boolean; overdue: boolean };
 type Hist = { id: string; action: string; diff: Record<string, unknown> | null; at: string; actor: string | null };
@@ -32,6 +33,8 @@ export function PropForm({ item, onClose, onSaved }: { item?: PropItem; onClose(
   const [total, setTotal] = useState<number | null>(item?.total ?? null);
   const [code, setCode] = useState(item?.code ?? "");
   const [note, setNote] = useState(item?.note ?? "");
+  const [photo, setPhoto] = useState<Photo>(item?.photo ?? null);
+  const [uploading, setUploading] = useState(false);
   const [busy, setBusy] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [err, setErr] = useState<string | null>(null);
@@ -46,7 +49,7 @@ export function PropForm({ item, onClose, onSaved }: { item?: PropItem; onClose(
           setBusy(true);
           setErr(null);
           setErrors({});
-          const payload = { name, category, total: total ?? 0, code: code.trim() || undefined, note };
+          const payload = { name, category, total: total ?? 0, code: code.trim() || undefined, note, photoFileId: photo?.id ?? null };
           try {
             const r = item
               ? await api<{ prop: PropItem }>(`/api/panel/props/${item.id}`, { method: "PATCH", body: payload })
@@ -59,9 +62,12 @@ export function PropForm({ item, onClose, onSaved }: { item?: PropItem; onClose(
           }
         }}
       >
-        <Field label="Nomi" error={errors.name}>
-          {(a) => <input {...a} className="ds-input" value={name} onChange={(e) => setName(e.target.value)} placeholder="Shisha vaza, 40 sm" maxLength={80} data-autofocus />}
-        </Field>
+        <div className="ds-name-photo">
+          <PhotoTile kind="prop" value={photo} onChange={setPhoto} onBusy={setUploading} />
+          <Field label="Nomi" error={errors.name}>
+            {(a) => <input {...a} className="ds-input" value={name} onChange={(e) => setName(e.target.value)} placeholder="Shisha vaza, 40 sm" maxLength={80} data-autofocus />}
+          </Field>
+        </div>
         <div className="ds-pair">
           <Field label="Kategoriya" error={errors.category}>
             {(a) => (
@@ -101,7 +107,7 @@ export function PropForm({ item, onClose, onSaved }: { item?: PropItem; onClose(
           <Button variant="ghost" onClick={onClose} disabled={busy}>
             Bekor
           </Button>
-          <Button type="submit" loading={busy} disabled={name.trim().length < 2 || total == null}>
+          <Button type="submit" loading={busy} disabled={uploading || name.trim().length < 2 || total == null}>
             Saqlash
           </Button>
         </div>
@@ -152,9 +158,7 @@ export function PropDetail({ id, canDelete, onClose, onEdit, onReturn, toast }: 
       ) : (
         <>
           <div className="ds-rk-dhead">
-            <span className="ds-rk-ic" data-size="l" aria-hidden>
-              <StudioIcon name={catIcon(p.category)} variant="Filled" size={24} />
-            </span>
+            <PropThumb item={p} size="l" />
             <div>
               <p className="ds-h1">{p.name}</p>
               <p className="ds-body ds-secondary">

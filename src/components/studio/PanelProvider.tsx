@@ -8,7 +8,7 @@ import { telegram, type TelegramWebApp } from "./telegram";
 import { LogoMark } from "@/components/ui/Logo";
 
 export type Role = "owner" | "manager";
-export type Studio = { id: string; name: string; category: "dekor" | "floristika"; dailyCapacity: number; role: Role; remindersOn: boolean };
+export type Studio = { id: string; name: string; category: "dekor" | "floristika"; dailyCapacity: number; role: Role; remindersOn: boolean; logo: string | null };
 export type Me = {
   user: { id: string; name: string; username: string | null; photoUrl: string | null };
   studios: Studio[];

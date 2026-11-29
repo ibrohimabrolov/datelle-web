@@ -15,7 +15,7 @@ import { useStudio } from "../PanelProvider";
 import { SettingsLink } from "../Shell";
 import { Toast, type ToastMsg } from "../Toast";
 
-export type PropItem = { id: string; name: string; code: string; category: PropCategory; note: string | null; total: number; repair: number; out: number; overdue: number; stock: number; state: PropState };
+export type PropItem = { id: string; name: string; code: string; category: PropCategory; note: string | null; photo: { id: string; url: string } | null; total: number; repair: number; out: number; overdue: number; stock: number; state: PropState };
 type Group = { orderId: string; client: string; venue: string | null; eventType: string; date: string; overdue: boolean; lines: { name: string; qty: number }[] };
 type Shortage = { date: string; need: number; have: number; missing: number; orders: number; propId: string; name: string };
 type Overview = {
@@ -33,6 +33,20 @@ export const dShort = (iso: string) => `${Number(iso.slice(8, 10))}-${MONTHS[Num
 const daysBetween = (a: string, b: string) => Math.round((Date.parse(b) - Date.parse(a)) / 86_400_000);
 export const STATE_LABEL: Record<PropState, string> = { qaytmagan: "Qaytmagan", kam: "Kam qoldi", tadbirda: "Tadbirda", tamirda: "Taʼmirda", omborda: "Omborda" };
 export const catIcon = (c: string) => propCategory(c).icon as StudioIconName;
+
+/* Item tile: its photo when there is one, otherwise the category icon */
+export function PropThumb({ item, size }: { item: Pick<PropItem, "category" | "photo">; size?: "l" }) {
+  return (
+    <span className="ds-rk-ic" data-size={size} aria-hidden>
+      {item.photo ? (
+        // eslint-disable-next-line @next/next/no-img-element -- private, session-gated image
+        <img src={item.photo.url} alt="" loading="lazy" />
+      ) : (
+        <StudioIcon name={catIcon(item.category)} variant="Filled" size={size === "l" ? 24 : 20} />
+      )}
+    </span>
+  );
+}
 
 /* Figma 08 · Rekvizit (S7, 487:8713) — owner and manager */
 export function RekvizitScreen() {
@@ -140,9 +154,7 @@ export function RekvizitScreen() {
                       >
                         <td>
                           <span className="ds-cell-person">
-                            <span className="ds-rk-ic" aria-hidden>
-                              <StudioIcon name={catIcon(i.category)} variant="Filled" size={20} />
-                            </span>
+                            <PropThumb item={i} />
                             <span>
                               <span className="ds-cell-main">{i.name}</span>
                               <span className="ds-cell-sub">

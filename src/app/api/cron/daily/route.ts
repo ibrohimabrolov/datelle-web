@@ -8,6 +8,7 @@ import { callTelegram, TelegramError } from "@/server/telegram/api";
 import { botConfig, cronSecret, panelUrl } from "@/server/telegram/config";
 import { loadDigests } from "@/server/telegram/digests";
 import { fanOutReminders } from "@/server/telegram/reminders";
+import { purgeOrphanFiles } from "@/server/panel/files";
 import { subscriptionNotices } from "@/server/subscriptions";
 import { botStatus } from "@/server/telegram/setup";
 import { verifySecret } from "@/server/telegram/signature";
@@ -40,6 +41,9 @@ export const GET = route(async (req: NextRequest) => {
   // Owners hear about the end of their plan 3 and 1 days ahead and the day after it lapsed
   const subscriptions = await subscriptionNotices().catch((e) => ({ error: e instanceof Error ? e.message : String(e) }));
 
-  console.info("[cron:daily]", date, JSON.stringify(result), JSON.stringify(subscriptions));
-  return json({ ok: true, date, ...result, subscriptions, ms: Date.now() - started });
+  // Uploads nobody kept (replaced logo, a form closed without saving) — after a day
+  const filesPurged = await purgeOrphanFiles().catch((e) => (console.warn("[cron:daily] purge failed", e), -1));
+
+  console.info("[cron:daily]", date, JSON.stringify(result), JSON.stringify(subscriptions), "files", filesPurged);
+  return json({ ok: true, date, ...result, subscriptions, filesPurged, ms: Date.now() - started });
 });

@@ -7,8 +7,9 @@ import type { Subscription } from "@/lib/studio/subscription";
 import { MONTHS } from "@/lib/dates";
 import { Button } from "../Button";
 import { useDataVersion, dataChanged } from "../data";
-import { FakeDoor } from "../FakeDoor";
 import { StudioIcon, type StudioIconName } from "../icons";
+import { StudioAvatar } from "../StudioAvatar";
+import { ACCEPT, uploadImage } from "../upload";
 import { ConfirmDialog, Menu, Modal } from "../Modal";
 import { usePanel, useStudio, type Me, type Studio } from "../PanelProvider";
 import { PageHead } from "../Shell";
@@ -29,7 +30,7 @@ type Details = {
 };
 type Member = { userId: string; name: string; username: string | null; role: Studio["role"]; lastSeenAt: string | null; isYou: boolean };
 type Invite = { id: string; expiresAt: string };
-type Layer = { kind: "name" } | { kind: "category" } | { kind: "logo" } | { kind: "invite" } | { kind: "remove"; member: Member } | { kind: "leave" } | null;
+type Layer = { kind: "name" } | { kind: "category" } | { kind: "invite" } | { kind: "remove"; member: Member } | { kind: "leave" } | null;
 
 export const initials = (name: string) =>
   name
@@ -81,7 +82,6 @@ export function SettingsScreen() {
   const [layer, setLayer] = useState<Layer>(null);
   const [toast, setToast] = useState<ToastMsg | null>(null);
   const [leaving, setLeaving] = useState(false);
-  const [logoVoted, setLogoVoted] = useState(false);
   const say = useCallback((text: string) => setToast({ id: Date.now(), text }), []);
 
   const studioId = ctx?.studio.id;
@@ -93,7 +93,6 @@ export function SettingsScreen() {
     if (isOwner) {
       jobs.push(api<{ members: Member[] }>("/api/panel/members").then((r) => alive && setMembers(r.members)));
       jobs.push(api<{ invites: Invite[] }>("/api/panel/invites").then((r) => alive && setInvites(r.invites)));
-      jobs.push(api<{ features: string[] }>("/api/panel/interest").then((r) => alive && setLogoVoted(r.features.includes("logo"))));
     }
     Promise.all(jobs).catch((e) => alive && say(e instanceof ApiError ? e.message : "Yuklab boʻlmadi"));
     return () => {
@@ -196,7 +195,7 @@ export function SettingsScreen() {
               <div role="radiogroup" aria-label="Faol studiya">
                 {me.studios.map((s) => (
                   <button key={s.id} type="button" role="radio" aria-checked={s.id === studio.id} className="ds-row ds-row-button" onClick={() => s.id !== studio.id && switchStudio(s.id)}>
-                    <StudioAvatar />
+                    <StudioAvatar logo={s.logo} />
                     <span className="ds-row-text">
                       <span className="ds-row-title">{s.name}</span>
                       <span className="ds-row-sub">{s.role === "owner" ? "Egasi" : "Menejer"}</span>
@@ -211,9 +210,7 @@ export function SettingsScreen() {
           {isOwner ? (
             <>
               <Section id="umumiy" icon="briefcase" title="Umumiy">
-                <Row label="Logo" helper={logoVoted ? "Logo yuklash tez orada — soʻrovingiz qabul qilingan" : "PNG yoki JPG, kamida 256×256. Sidebar va smetada chiqadi"} action={<Button variant="secondary" data-on-card onClick={() => setLayer({ kind: "logo" })}>Yuklash</Button>}>
-                  <StudioAvatar />
-                </Row>
+                <LogoRow logo={studio.logo} onChange={refreshMe} say={say} />
                 <Row label="Nomi" action={<Button variant="ghost" onClick={() => setLayer({ kind: "name" })} aria-label="Nomini oʻzgartirish">Oʻzgartirish</Button>}>
                   {studio.name}
                 </Row>
@@ -321,7 +318,7 @@ export function SettingsScreen() {
           ) : (
             <Section id="studiya" icon="briefcase" title="Studiya">
               <div className="ds-row">
-                <StudioAvatar />
+                <StudioAvatar logo={studio.logo} />
                 <span className="ds-row-text">
                   <span className="ds-row-title">{studio.name}</span>
                   <span className="ds-row-sub">{owner ? `Egasi: ${owner.name}${owner.username ? ` · @${owner.username}` : ""}` : " "}</span>
@@ -405,20 +402,6 @@ export function SettingsScreen() {
             await patchStudio({ category });
             setLayer(null);
             say("Saqlandi");
-          }}
-        />
-      )}
-      {layer?.kind === "logo" && (
-        <FakeDoor
-          title="Studiya logosi"
-          text="Oʻz logongizni yuklang — u sidebar, smeta PDF va mijozga yuboriladigan hujjatlarda chiqadi. Hozircha standart rasm turibdi. Sizga kerakmi?"
-          voted={logoVoted}
-          onClose={() => setLayer(null)}
-          onVote={async () => {
-            await api("/api/panel/interest", { body: { feature: "logo" } });
-            setLogoVoted(true);
-            setLayer(null);
-            say("Rahmat — tayyor boʻlganda xabar beramiz");
           }}
         />
       )}
@@ -581,9 +564,60 @@ function Row({ label, labelId, helper, action, wide, children }: { label: string
   );
 }
 
-function StudioAvatar() {
-  // eslint-disable-next-line @next/next/no-img-element -- static 80px WebP; Figma Avatar Type=studio until logo upload exists
-  return <img className="ds-avatar" src="/studio/3d/guldasta.webp" alt="" width={40} height={40} />;
+
+/* Logo (Figma 595:11545): upload → resized in the browser → saved at once; the sidebar follows */
+function LogoRow({ logo, onChange, say }: { logo: string | null; onChange(): Promise<void>; say(t: string): void }) {
+  const input = useRef<HTMLInputElement>(null);
+  const [busy, setBusy] = useState<"up" | "rm" | null>(null);
+  async function pick(file: File | undefined) {
+    if (!file) return;
+    setBusy("up");
+    try {
+      const up = await uploadImage(file, "logo");
+      if (up.width !== null && up.height !== null && Math.min(up.width, up.height) < 128) say("Rasm kichik — logo xira chiqishi mumkin");
+      await api("/api/panel/studio/logo", { method: "PUT", body: { fileId: up.id } });
+      await onChange();
+      say("Logo yangilandi");
+    } catch (e) {
+      say(e instanceof ApiError ? e.message : "Logo yuklanmadi");
+    } finally {
+      setBusy(null);
+      if (input.current) input.current.value = "";
+    }
+  }
+  async function remove() {
+    setBusy("rm");
+    try {
+      await api("/api/panel/studio/logo", { method: "PUT", body: { fileId: null } });
+      await onChange();
+      say("Logo olib tashlandi");
+    } catch (e) {
+      say(e instanceof ApiError ? e.message : "Olib tashlab boʻlmadi");
+    } finally {
+      setBusy(null);
+    }
+  }
+  return (
+    <Row
+      label="Logo"
+      helper="PNG yoki JPG, kamida 256×256. Sidebar va smetada chiqadi"
+      action={
+        <span className="ds-row-actions">
+          {logo && (
+            <Button variant="ghost" onClick={remove} disabled={!!busy} aria-label="Logoni olib tashlash">
+              Olib tashlash
+            </Button>
+          )}
+          <Button variant="secondary" data-on-card onClick={() => input.current?.click()} disabled={!!busy} aria-busy={busy === "up"}>
+            {busy === "up" ? "Yuklanmoqda…" : logo ? "Almashtirish" : "Yuklash"}
+          </Button>
+          <input ref={input} type="file" accept={ACCEPT} hidden onChange={(e) => pick(e.target.files?.[0])} aria-label="Logo fayli" />
+        </span>
+      }
+    >
+      <StudioAvatar logo={logo} />
+    </Row>
+  );
 }
 
 /* What a manager can do (Sozlamalar · menejer, Menejer qoʻshish) */
