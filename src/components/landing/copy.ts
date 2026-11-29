@@ -119,7 +119,7 @@ const uz = {
     plans: {
       monthly: { name: "OYLIK", desc: "Oyma-oy, istalgan payt toʻxtatasiz.", price: "299 000", unit: "soʻm / oy", note: ["Ishga tushirish", "+500 000 soʻm"], includes: UZ_BASE_INCLUDES },
       trial: {
-        name: "BIRINCHI OY", chip: "BEPUL", desc: "Hamma imkoniyat ochiq — toʻlovsiz, majburiyatsiz.", price: "0 soʻm", unit: "30 kun", note: ["Keyin", "oylik yoki yillik"],
+        name: "BIRINCHI OY", chip: "BEPUL", desc: "Toʻlovsiz va majburiyatsiz.", price: "0 soʻm", unit: "30 kun", note: ["Keyin", "oylik yoki yillik"],
         includes: ["Hamma imkoniyatlar, cheklovsiz", "3 tagacha foydalanuvchi", "Karta va shartnoma kerak emas", "Oy oxirida oʻzingiz tanlaysiz"],
       },
       yearly: { name: "YILLIK", desc: "Bir yilga oldindan — 2 oy tejaysiz.", price: "2 990 000", unit: "soʻm / yil", note: ["Oyiga taxminan", "249 000 soʻm"], includes: UZ_BASE_INCLUDES },
@@ -292,7 +292,7 @@ const ru: Copy = {
     plans: {
       monthly: { name: "ПОМЕСЯЧНО", desc: "Платите помесячно, остановить можно в любой момент.", price: "299 000", unit: "сум / мес", note: ["Подключение", "+500 000 сум"], includes: RU_BASE_INCLUDES },
       trial: {
-        name: "ПЕРВЫЙ МЕСЯЦ", chip: "БЕСПЛАТНО", desc: "Всё открыто — без оплаты и обязательств.", price: "0 сум", unit: "30 дней", note: ["Затем", "помесячно или на год"],
+        name: "ПЕРВЫЙ МЕСЯЦ", chip: "БЕСПЛАТНО", desc: "Без оплаты и обязательств.", price: "0 сум", unit: "30 дней", note: ["Затем", "помесячно или на год"],
         includes: ["Все возможности открыты", "До 3 пользователей", "Карта и договор не нужны", "В конце месяца решаете сами"],
       },
       yearly: { name: "НА ГОД", desc: "Оплата за год вперёд — 2 месяца в подарок.", price: "2 990 000", unit: "сум / год", note: ["В месяц примерно", "249 000 сум"], includes: RU_BASE_INCLUDES },
