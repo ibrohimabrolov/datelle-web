@@ -1,11 +1,11 @@
 # Floreal — loyiha konteksti (handoff)
 
-> Yangi chatda shu fayldan boshlang. Oxirgi yangilanish: 2026-12-03. Tarix va sanali qarorlar — **`docs/CHANGELOG.md`**.
+> Yangi chatda shu fayldan boshlang. Oxirgi yangilanish: 2026-12-03 (v1.1). Tarix va sanali qarorlar — **`docs/CHANGELOG.md`**.
 > Jonli: **https://floreal.uz** — studiyalar uchun landing (UZ `/`, RU `/ru`), panel `/panel` (Telegram Mini App + desktop), admin `/admin`. Kod: `github.com/ibrohimabrolov/datelle-web` (private).
 
 ## 1. Mahsulot
 
-**Floreal** (eski nomlari: Chaman, Calla, Datelle) — Toshkentdagi **dekor studiyalari va floristlar uchun ichki tizim (CRM)**: kalendar va bandlik, buyurtmalar, avans va qoldiq, egasi uchun Dashboard, xarajatlar, rekvizit, jamoa jadvali, Telegram bot (kirish, eslatmalar, forward → buyurtma, smeta PDF). Mijoz tomoni yoʻq. Ibrohim Abrolovning shaxsiy startapi.
+**Floreal** (eski nomlari: Chaman, Calla, Datelle) — Toshkentdagi **dekor studiyalari va floristlar uchun ichki tizim (CRM)**: kalendar va bandlik, soʻrovlar (sanani ushlash), buyurtmalar, smeta (pozitsiyalar), avans va qoldiq, egasi uchun Dashboard, xarajatlar, rekvizit, jamoa jadvali, Telegram bot (kirish, eslatmalar, forward → buyurtma, smeta PDF). Studiya oʻzi yuboradigan ikkita ochiq sahifa bor: **mijozga taklif** (`/taklif/…`, ru `/kp/…` — nima kiradi, narx, avans, «Qabul qilaman») va **ekipaj varagʻi** (`/ekipaj/…` — tadbir kuni manzil, vaqtlar, olib boriladigan narsalar, jamoa). Mijoz akkaunti yoʻq — havola token bilan. Ibrohim Abrolovning shaxsiy startapi.
 
 - **Pul modeli:** pul studiyadan — obuna. 299 000 soʻm/oy (3 foydalanuvchi, qoʻshimchasi 49 000) yoki 2 990 000/yil; har studiyaga **birinchi oy bepul** (trial 30 kun). Toʻlov qoʻlda: admin `/admin/floreal` da yozadi. Obuna tugasa hozircha hech narsa yopilmaydi (audit 11 — qaror kutilmoqda).
 - **Rollar:** egasi (owner), menejer (manager); xodimlar (ekipaj) ilovaga kirmaydi, botga ulanishi mumkin.
@@ -88,7 +88,7 @@ Panel kodi: `src/app/(uz)/panel/` (layout + `(app)` shell, `kirish`, `onboarding
 
 ## 5. Maʼlumotlar modeli (qisqa)
 
-`src/server/db/schema.ts`. Floreal: `users` (Telegram ID, ism, username, rasm) · `sessions` (faqat sha256; `scope = panel`, cookie `dt_panel`) · `studios` · `studio_members` · `studio_invites` · `studio_days` · `orders` · `order_payments` · `order_drafts` · `studio_events` (audit) · `expenses` · `props` / `prop_bookings` / `prop_fixes` · `staff` / `tasks` / `task_staff` · `subscription_payments` · `files` (rasm baytlari) · `panel_logins` · `rate_limits`. Marketplace jadvallari (`vendors`, `packages`, `vendor_days`, `requests`, `request_events`, `partner_applications`, `leads`, `otp_codes`) — ishlatilmaydi, zaxiradan keyin oʻchiriladi. Batafsil panel API — `BACKEND.md`.
+`src/server/db/schema.ts`. Floreal: `users` (Telegram ID, ism, username, rasm) · `sessions` (faqat sha256; `scope = panel`, cookie `dt_panel`) · `studios` · `studio_members` · `studio_invites` · `studio_days` · `orders` (status `active|done|cancelled|inquiry`; soʻrov maydonlari `source`, `source_note`, `hold_until`, `lost_at`, `lost_reason`, `converted_at`; `deposit` — taklifdagi avans) · `order_items` (smeta qatorlari; bor boʻlsa `orders.total` = ularning yigʻindisi) · `order_links` (ochiq havolalar: `offer` | `crew`, bitta jonli havola, token 128 bit, `meta` — ekipaj belgilari) · `order_payments` · `order_drafts` · `studio_events` (audit) · `expenses` · `props` / `prop_bookings` / `prop_fixes` · `staff` / `tasks` / `task_staff` · `subscription_payments` · `files` (rasm baytlari) · `panel_logins` · `rate_limits`. Marketplace jadvallari (`vendors`, `packages`, `vendor_days`, `requests`, `request_events`, `partner_applications`, `leads`, `otp_codes`) — ishlatilmaydi, zaxiradan keyin oʻchiriladi. Batafsil panel API — `BACKEND.md`.
 
 ---
 
@@ -103,6 +103,8 @@ Panel API toʻliq jadvali — `BACKEND.md`. Sayt darajasida:
 | GET | `/api/cron/daily` | `Bearer CRON_SECRET` |
 | POST | `/api/admin/login` `{password}` (5 urinish / 15 daq / IP) · `/api/admin/logout` | — |
 | GET | `/api/admin/me` · `/api/admin/floreal` (+ `/:id/payments`, …) | admin |
+| GET (sahifa) | `/taklif/:token` · `/kp/:token` · `/ekipaj/:token` | token (noindex, no-referrer) |
+| POST | `/api/offer/:token/accept` · `/api/crew/:token/check` `{key,on}` · `/api/crew/:token/done` | token + Origin, IP limit |
 
 ---
 
@@ -154,7 +156,7 @@ Panel API toʻliq jadvali — `BACKEND.md`. Sayt darajasida:
 
 1. **Maʼlumotlar joylashuvi** — birinchi studiya real mijoz maʼlumotini kiritishidan **oldin** bazani Oʻzbekistondagi provayderga koʻchirish (shaxsiy maʼlumotlar qonuni). Yurist bilan: maxfiylik siyosati matni (`/maxfiylik` — hozir «loyiha»).
 2. **Vercel Hobby → Pro** — Hobby tijoriy foydalanishga ruxsat bermaydi; birinchi pullik studiyadan oldin.
-3. **Demolar / sotuv** — studiyalarga demo, javoblar v1.1 tartibini belgilaydi. Demoda ko'rsatish uchun v1.1 konseptlari Figma'da: sahifa `🧪 v1.1 · Konseptlar` (smeta → taklif, so'rovlar + sanani ushlash, tadbir kuni varag'i); research va demo savollari — claude.ai artifact «Floreal — keyingi funksiyalar: research va dizayn» (CHANGELOG 2026-12-03).
+3. **Demolar / sotuv** — v1.1 (smeta → taklif, soʻrovlar + sanani ushlash, ekipaj varagʻi) **kodda va jonli** (PR #67–#69). Figma: `🧪 v1.1 · Konseptlar`. Keyingi kandidatlar: Payme/Click taklif sahifasida (Ibrohim: keyinroq), ekipajdan rasm yuklash, mijoz namunalari (rasmlar), Dashboard'da soʻrov → buyurtma konversiyasi, botga forward → «Soʻrov qilib saqlash».
 4. **Audit qolgan bandlari** (claude.ai artifact «Floreal web — kod auditi»): admin kirishi — shaxsiy akkaunt yoki Telegram + ruxsat roʻyxati (7); rasmlar Vercel Blob / S3 ga (8, ~50 studiyada); kunlik cron'ni boʻlish va qayta yuborishdan himoya (9, ~150 studiyada); obuna tugasa nima yopiladi (11, qaror).
 5. **Marketplace jadvallarini bazadan oʻchirish** — Neon zaxirasidan keyin alohida migratsiya.
 6. **Brend akkauntlari** — Instagram `@floreal.uz`; GitHub repo `datelle-web` → `floreal-web` rename (Settings → Rename, Ibrohim qiladi); Vercel'dan ishlatilmaydigan `SMS_PROVIDER` env'ni oʻchirish.
