@@ -1,19 +1,20 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { api, ApiError } from "@/lib/api";
-import { addDays, MONTHS, WD_SHORT, weekdayIdx } from "@/lib/dates";
+import { addDays, dayShort, MONTHS, WD_SHORT, weekdayIdx } from "@/lib/dates";
 import { eventTone } from "@/lib/studio/calendar";
 import { initials, kindLabel, shortName, span } from "@/lib/studio/team";
 import { Button } from "../Button";
 import { dataChanged, useDataVersion } from "../data";
-import { StudioIcon, type StudioIconName } from "../icons";
-import { Illustration, StateBlock } from "../StateBlock";
+import { StudioIcon } from "../icons";
+import { SetupEmpty, StateBlock } from "../StateBlock";
 import { useStudio } from "../PanelProvider";
 import { SettingsLink } from "../Shell";
 import { StaffForm, StaffPanel, TaskForm, TaskPanel } from "../TeamForms";
 import { Toast, type ToastMsg } from "../Toast";
+import { KpiTile } from "../KpiTile";
 
 export type Staff = { id: string; name: string; role: string; phone: string | null; telegram: string | null; linked?: boolean };
 export type Task = { id: string; orderId: string | null; kind: string; day: string; startsAt: string; endsAt: string | null; place: string | null; note: string | null; eventType: string | null; client: string | null; staffIds: string[] };
@@ -28,10 +29,9 @@ export type Layer =
   | { kind: "task"; id: string };
 
 const mon = (iso: string) => MONTHS[Number(iso.slice(5, 7)) - 1];
-export const dShort = (iso: string) => `${Number(iso.slice(8, 10))}-${mon(iso)}`;
 export const weekLabel = (a: string) => {
   const b = addDays(a, 6);
-  return a.slice(5, 7) === b.slice(5, 7) ? `${Number(a.slice(8, 10))}–${Number(b.slice(8, 10))}-${mon(a)}` : `${dShort(a)} – ${dShort(b)}`;
+  return a.slice(5, 7) === b.slice(5, 7) ? `${Number(a.slice(8, 10))}–${Number(b.slice(8, 10))}-${mon(a)}` : `${dayShort(a)} – ${dayShort(b)}`;
 };
 export const timeRange = (t: { startsAt: string; endsAt: string | null }) => (t.endsAt ? `${t.startsAt}–${t.endsAt}` : t.startsAt);
 const tone = (t: { eventType: string | null }) => (t.eventType ? eventTone(t.eventType) : "other");
@@ -154,7 +154,7 @@ function Hero({ data }: { data: Week }) {
         <span className="ds-hero-pill">Hafta · {weekLabel(data.week)}</span>
       </div>
       <div className="ds-hero-tiles">
-        <Tile icon="calendar" title="Bu hafta" value={data.orders.length} unit={`tadbir · ${inWeek.length} vazifa`} empty={inWeek.length === 0} hint="Bu hafta vazifa yoʻq">
+        <KpiTile icon="calendar" title="Bu hafta" value={data.orders.length} unit={`tadbir · ${inWeek.length} vazifa`} empty={inWeek.length === 0} hint="Bu hafta vazifa yoʻq">
           <span className="ds-jj-days" aria-hidden>
             {perDay.map((n, i) => (
               <span key={data.days[i]} data-today={data.days[i] === data.today || undefined}>
@@ -163,8 +163,8 @@ function Hero({ data }: { data: Week }) {
               </span>
             ))}
           </span>
-        </Tile>
-        <Tile icon="user-check" title={isNow ? "Bugun ishda" : "Jamoa"} value={working.length} unit={`/ ${data.staff.length} kishi`} empty={data.staff.length === 0} hint="Xodim qoʻshing">
+        </KpiTile>
+        <KpiTile icon="user-check" title={isNow ? "Bugun ishda" : "Jamoa"} value={working.length} unit={`/ ${data.staff.length} kishi`} empty={data.staff.length === 0} hint="Xodim qoʻshing">
           <span className="ds-xp-split" aria-hidden>
             {data.staff.map((s) => (
               <i key={s.id} data-k={working.includes(s) ? "profit" : "cost"} style={{ flexGrow: 1 }} />
@@ -174,8 +174,8 @@ function Hero({ data }: { data: Week }) {
             <span data-k="xp-profit">{working.length} ishda</span>
             <span data-k="later">{idle.length ? `Boʻsh: ${idle.slice(0, 3).map((s) => s.name.split(" ")[0]).join(", ")}${idle.length > 3 ? "…" : ""}` : "Hamma band"}</span>
           </span>
-        </Tile>
-        <Tile icon="alert-triangle" title="Biriktirilmagan" value={open.length} unit="vazifa" tone={open.length ? "due" : undefined} empty={inWeek.length === 0} hint="Vazifalar yoʻq">
+        </KpiTile>
+        <KpiTile icon="alert-triangle" title="Biriktirilmagan" value={open.length} unit="vazifa" tone={open.length ? "due" : undefined} empty={inWeek.length === 0} hint="Vazifalar yoʻq">
           <span className="ds-xp-split" aria-hidden>
             {inWeek.length - open.length > 0 && <i data-k="profit" style={{ flexGrow: inWeek.length - open.length }} />}
             {open.length > 0 && <i data-jj="open" style={{ flexGrow: open.length }} />}
@@ -185,12 +185,12 @@ function Hero({ data }: { data: Week }) {
             {open.length > 0 && <span data-jj="open">{open.length} yoʻq</span>}
             {open.length > 0 && (
               <span data-k="none">
-                {openDays.length > 1 ? `${Number(openDays[0].slice(8, 10))}–${dShort(openDays[openDays.length - 1])}` : dShort(openDays[0])} · {[...new Set(open.map((t) => kindLabel(t.kind).toLowerCase()))].join(", ")}
+                {openDays.length > 1 ? `${Number(openDays[0].slice(8, 10))}–${dayShort(openDays[openDays.length - 1])}` : dayShort(openDays[0])} · {[...new Set(open.map((t) => kindLabel(t.kind).toLowerCase()))].join(", ")}
               </span>
             )}
           </span>
-        </Tile>
-        <Tile icon="briefcase" title="Eng band" value={top?.n ?? 0} unit={top && top.n ? `vazifa · ${shortName(top.s.name)}` : "vazifa"} empty={!top || top.n === 0} hint="Hali hech kim band emas">
+        </KpiTile>
+        <KpiTile icon="briefcase" title="Eng band" value={top?.n ?? 0} unit={top && top.n ? `vazifa · ${shortName(top.s.name)}` : "vazifa"} empty={!top || top.n === 0} hint="Hali hech kim band emas">
           <span className="ds-jj-load" aria-hidden>
             {load.map((l) => (
               <i key={l.s.id} data-top={l === top || undefined} style={{ height: `${Math.max(6, (l.n / maxLoad) * 24)}px` }} />
@@ -200,36 +200,9 @@ function Hero({ data }: { data: Week }) {
             {top && <span data-jj="open">{`${shortName(top.s.name)} · ${top.n}`}</span>}
             <span data-k="later">Jamoa oʻrtachasi {String(Math.round(avg * 10) / 10).replace(".", ",")}</span>
           </span>
-        </Tile>
+        </KpiTile>
       </div>
     </section>
-  );
-}
-
-function Tile({ icon, title, value, unit, tone: t, empty, hint, children }: { icon: StudioIconName; title: string; value: number; unit: string; tone?: "due"; empty: boolean; hint: string; children: ReactNode }) {
-  return (
-    <article className="ds-ktile ds-xp-tile" data-empty={empty || undefined}>
-      <div className="ds-tile-main">
-        <h3>
-          <StudioIcon name={icon} variant="Filled" size={16} />
-          <span>{title}</span>
-        </h3>
-        <p className="ds-tile-val" data-tone={t}>
-          <b>{value}</b>
-          <span>{unit}</span>
-        </p>
-      </div>
-      <div className="ds-tile-tray">
-        {empty ? (
-          <>
-            <span className="ds-track" aria-hidden />
-            <p className="ds-body-sm ds-tertiary">{hint}</p>
-          </>
-        ) : (
-          children
-        )}
-      </div>
-    </article>
   );
 }
 
@@ -238,7 +211,7 @@ function Grid({ data, open }: { data: Week; open(l: Layer): void }) {
   const week = data.tasks.filter((t) => data.days.includes(t.day));
   const unassigned = week.filter((t) => t.staffIds.length === 0);
   const card = (t: Task) => (
-    <button key={t.id} type="button" className="ds-jj-task" data-tone={tone(t)} onClick={() => open({ kind: "task", id: t.id })} aria-label={`${kindLabel(t.kind)}, ${dShort(t.day)} ${timeRange(t)}${t.place ? `, ${t.place}` : ""}`}>
+    <button key={t.id} type="button" className="ds-jj-task" data-tone={tone(t)} onClick={() => open({ kind: "task", id: t.id })} aria-label={`${kindLabel(t.kind)}, ${dayShort(t.day)} ${timeRange(t)}${t.place ? `, ${t.place}` : ""}`}>
       <b>{kindLabel(t.kind)}</b>
       <span>
         {t.startsAt}
@@ -353,35 +326,25 @@ export const weekHours = (tasks: Task[]) => Math.round(tasks.reduce((s, t) => s 
 
 /* ── S8 · Jamoa jadvali · boʻsh (496:10038) ── */
 function Empty({ onNew }: { onNew(): void }) {
-  const steps = [
-    { title: "Xodim qoʻshing", text: "Ismi, roli va telefoni" },
-    { title: "Tadbirga biriktiring", text: "Montaj, demontaj, yetkazish" },
-    { title: "Jadvalda koʻring", text: "Kim qachon qayerda — bir qarashda" },
-  ];
   return (
-    <section className="ds-xp-empty" aria-labelledby="jj-empty-h">
-      <Illustration art="jamoa" className="ds-xp-empty-art" />
-      <div className="ds-xp-empty-text">
-        <h2 id="jj-empty-h">Jamoangizni qoʻshing</h2>
-        <p className="ds-body-sm ds-secondary">Floristlar, montajchilar, haydovchilar. Ilovaga kirishlari shart emas — vazifalarni siz shu yerda taqsimlaysiz.</p>
-      </div>
-      <div className="ds-cal-actions">
-        <Link href="/panel/sozlamalar" className="ds-btn" data-style="secondary">
-          <span>Menejer taklif qilish</span>
-        </Link>
-        <Button onClick={onNew}>Xodim qoʻshish</Button>
-      </div>
-      <ol className="ds-xp-steps">
-        {steps.map((s, i) => (
-          <li key={s.title}>
-            <span aria-hidden>{i + 1}</span>
-            <div>
-              <strong>{s.title}</strong>
-              <span>{s.text}</span>
-            </div>
-          </li>
-        ))}
-      </ol>
-    </section>
+    <SetupEmpty
+      id="jj-empty-h"
+      art="jamoa"
+      title="Jamoangizni qoʻshing"
+      text="Floristlar, montajchilar, haydovchilar. Ilovaga kirishlari shart emas — vazifalarni siz shu yerda taqsimlaysiz."
+      actions={
+        <div className="ds-cal-actions">
+          <Link href="/panel/sozlamalar" className="ds-btn" data-style="secondary">
+            <span>Menejer taklif qilish</span>
+          </Link>
+          <Button onClick={onNew}>Xodim qoʻshish</Button>
+        </div>
+      }
+      steps={[
+        { title: "Xodim qoʻshing", text: "Ismi, roli va telefoni" },
+        { title: "Tadbirga biriktiring", text: "Montaj, demontaj, yetkazish" },
+        { title: "Jadvalda koʻring", text: "Kim qachon qayerda — bir qarashda" },
+      ]}
+    />
   );
 }

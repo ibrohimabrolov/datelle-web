@@ -15,10 +15,10 @@ import { OrderForm } from "./OrderForm";
 import { Overlay } from "./Overlay";
 import { useStudio } from "./PanelProvider";
 import type { ToastMsg } from "./Toast";
+import { cap1 } from "@/lib/text";
 
 type Ev = { id: string; entity: string; action: string; diff: Record<string, unknown> | null; at: string; actor: string | null };
 
-const cap1 = (s: string) => s[0].toUpperCase() + s.slice(1);
 const dayLabel = (iso: string) => `${Number(iso.slice(8, 10))}-${MONTHS[Number(iso.slice(5, 7)) - 1]}`;
 const whenLabel = (iso: string) => `${cap1(MONTHS[Number(iso.slice(5, 7)) - 1])}, ${WD_FULL[weekdayIdx(iso)]}`;
 

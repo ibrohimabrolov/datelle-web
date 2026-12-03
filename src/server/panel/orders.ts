@@ -11,6 +11,7 @@ import { phoneSchema } from "../phone";
 import { botToken } from "../telegram/config";
 import { audit, type StudioCtx } from "./auth";
 import { closeDraftCard, consumeDraft } from "./drafts";
+import { UUID_RE } from "@/server/ids";
 
 /* Floreal — orders & payments (Tech §2, §5).
    Money is integer soʻm. Balance is always computed from live payments; payments are never physically deleted. */
@@ -68,7 +69,6 @@ function dateInWindow(iso: string) {
   return iso >= addDays(t, -730) && iso <= addDays(t, 730);
 }
 
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const notFound = () => new HttpError(404, "not_found", "Buyurtma topilmadi");
 
 /* ── list ── */

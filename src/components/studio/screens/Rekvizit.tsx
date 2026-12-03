@@ -3,18 +3,19 @@
 import { useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { api, ApiError } from "@/lib/api";
-import { MONTHS } from "@/lib/dates";
+import { dayShort } from "@/lib/dates";
 import { eventLabel } from "@/lib/studio/calendar";
 import { PROP_CATEGORIES, propCategory, type PropCategory, type PropState } from "@/lib/studio/props";
 import { Button } from "../Button";
 import { dataChanged, useDataVersion } from "../data";
 import { StudioIcon, type StudioIconName } from "../icons";
 import { PropDetail, PropForm, ReturnPanel } from "../PropForms";
-import { Illustration, StateBlock } from "../StateBlock";
+import { SetupEmpty, StateBlock } from "../StateBlock";
 import { useStudio } from "../PanelProvider";
 import { SettingsLink } from "../Shell";
 import { ShortagePanel } from "../Shortage";
 import { Toast, type ToastMsg } from "../Toast";
+import { KpiTile } from "../KpiTile";
 
 export type PropItem = { id: string; name: string; code: string; category: PropCategory; note: string | null; photo: { id: string; url: string } | null; total: number; repair: number; out: number; overdue: number; stock: number; state: PropState };
 type Group = { orderId: string; client: string; venue: string | null; eventType: string; date: string; overdue: boolean; lines: { name: string; qty: number }[] };
@@ -30,7 +31,6 @@ type Overview = {
   returning: Group[];
 };
 
-export const dShort = (iso: string) => `${Number(iso.slice(8, 10))}-${MONTHS[Number(iso.slice(5, 7)) - 1]}`;
 const daysBetween = (a: string, b: string) => Math.round((Date.parse(b) - Date.parse(a)) / 86_400_000);
 export const STATE_LABEL: Record<PropState, string> = { qaytmagan: "Qaytmagan", kam: "Kam qoldi", tadbirda: "Tadbirda", tamirda: "Taʼmirda", omborda: "Omborda" };
 export const catIcon = (c: string) => propCategory(c).icon as StudioIconName;
@@ -262,10 +262,10 @@ function Hero({ data }: { data: Overview }) {
     <section className="ds-kpihero" aria-labelledby="rk-hero-h">
       <div className="ds-hero-head">
         <h2 id="rk-hero-h">Asosiy koʻrsatkichlar</h2>
-        <span className="ds-hero-pill">Bugun · {dShort(data.today)}</span>
+        <span className="ds-hero-pill">Bugun · {dayShort(data.today)}</span>
       </div>
       <div className="ds-hero-tiles">
-        <Tile icon="truck" title="Hozir tadbirda" value={k.out} empty={k.out === 0 && k.leaving === 0} hint="Bugun hech narsa chiqmaydi">
+        <KpiTile unit="ta" icon="truck" title="Hozir tadbirda" value={k.out} empty={k.out === 0 && k.leaving === 0} hint="Bugun hech narsa chiqmaydi">
           <div className="ds-mbars" data-xp>
             {[
               { label: "Chiqadi", v: k.leaving, now: true },
@@ -280,8 +280,8 @@ function Hero({ data }: { data: Overview }) {
               </div>
             ))}
           </div>
-        </Tile>
-        <Tile icon="box" title="Jami buyum" value={k.total} empty={k.total === 0} hint="Buyumlar soni 0">
+        </KpiTile>
+        <KpiTile unit="ta" icon="box" title="Jami buyum" value={k.total} empty={k.total === 0} hint="Buyumlar soni 0">
           <span className="ds-xp-split" aria-hidden>
             {k.stock > 0 && <i data-k="profit" style={{ flexGrow: k.stock }} />}
             {k.out > 0 && <i data-rk="out" style={{ flexGrow: k.out }} />}
@@ -292,8 +292,8 @@ function Hero({ data }: { data: Overview }) {
             <span data-rk="out">{k.out} tadbirda</span>
             {k.repair > 0 && <span data-k="later">{k.repair} taʼmirda</span>}
           </span>
-        </Tile>
-        <Tile icon="alert-triangle" title="Yetishmaydi" value={k.missing} tone={k.missing > 0 ? "due" : undefined} empty={!n} hint="30 kun ichida hammasi yetarli">
+        </KpiTile>
+        <KpiTile unit="ta" icon="alert-triangle" title="Yetishmaydi" value={k.missing} tone={k.missing > 0 ? "due" : undefined} empty={!n} hint="30 kun ichida hammasi yetarli">
           {n && (
             <>
               <span className="ds-xp-split" aria-hidden>
@@ -304,13 +304,13 @@ function Hero({ data }: { data: Overview }) {
                 <span data-k="xp-profit">{n.have} bor</span>
                 <span data-rk="miss">{n.missing} yetishmaydi</span>
                 <span data-k="none">
-                  {dShort(n.date)} · {n.name}
+                  {dayShort(n.date)} · {n.name}
                 </span>
               </span>
             </>
           )}
-        </Tile>
-        <Tile icon="wrench" title="Taʼmirda" value={k.repair} empty={k.repair === 0} hint="Taʼmirda buyum yoʻq">
+        </KpiTile>
+        <KpiTile unit="ta" icon="wrench" title="Taʼmirda" value={k.repair} empty={k.repair === 0} hint="Taʼmirda buyum yoʻq">
           <span className="ds-xp-split" aria-hidden>
             {Array.from({ length: Math.min(k.repair, 12) }, (_, i) => (
               <i key={i} data-k="cost" style={{ flexGrow: 1 }} />
@@ -320,36 +320,9 @@ function Hero({ data }: { data: Overview }) {
             <span data-k="later">{k.repairKinds} xil buyum</span>
             <span data-k="none">Tuzatilgach omborga qaytaring</span>
           </span>
-        </Tile>
+        </KpiTile>
       </div>
     </section>
-  );
-}
-
-function Tile({ icon, title, value, tone, empty, hint, children }: { icon: StudioIconName; title: string; value: number; tone?: "due"; empty: boolean; hint: string; children: ReactNode }) {
-  return (
-    <article className="ds-ktile ds-xp-tile" data-empty={empty || undefined}>
-      <div className="ds-tile-main">
-        <h3>
-          <StudioIcon name={icon} variant="Filled" size={16} />
-          <span>{title}</span>
-        </h3>
-        <p className="ds-tile-val" data-tone={tone}>
-          <b>{value}</b>
-          <span>ta</span>
-        </p>
-      </div>
-      <div className="ds-tile-tray">
-        {empty ? (
-          <>
-            <span className="ds-track" aria-hidden />
-            <p className="ds-body-sm ds-tertiary">{hint}</p>
-          </>
-        ) : (
-          children
-        )}
-      </div>
-    </article>
   );
 }
 
@@ -360,7 +333,7 @@ function Today({ data, onShortage, onReturn }: { data: Overview; onShortage(prop
   return (
     <section className="ds-dcard ds-xp-side ds-rk-today" aria-labelledby="rk-today-h">
       <div className="ds-dcard-head">
-        <h2 id="rk-today-h">Bugun · {dShort(data.today)}</h2>
+        <h2 id="rk-today-h">Bugun · {dayShort(data.today)}</h2>
         <Link href="/panel/kalendar">Kalendar</Link>
       </div>
       {n && (
@@ -370,7 +343,7 @@ function Today({ data, onShortage, onReturn }: { data: Overview; onShortage(prop
           </span>
           <div>
             <b>
-              {dShort(n.date)} · {n.missing} ta {n.name.toLowerCase()} yetishmaydi
+              {dayShort(n.date)} · {n.missing} ta {n.name.toLowerCase()} yetishmaydi
             </b>
             <span>{n.orders > 1 ? `${n.orders} ta tadbir bir kunda: ${n.need} ta kerak, ${n.have} ta bor` : `${n.need} ta kerak, ${n.have} ta bor`}</span>
           </div>
@@ -398,7 +371,7 @@ function Today({ data, onShortage, onReturn }: { data: Overview; onShortage(prop
           <GroupCard
             key={g.orderId}
             g={g}
-            meta={[g.venue, eventLabel(g.eventType), dShort(g.date)].filter(Boolean).join(" · ")}
+            meta={[g.venue, eventLabel(g.eventType), dayShort(g.date)].filter(Boolean).join(" · ")}
             badge={g.overdue ? <span className="ds-rk-late">{daysBetween(g.date, data.today) - 1} kun kechikdi</span> : null}
             onClick={() => onReturn(g.orderId)}
           />
@@ -439,30 +412,18 @@ function GroupCard({ g, meta, badge, onClick }: { g: Group; meta: string; badge?
 
 /* ── S7 · Rekvizit · boʻsh (494:9092) ── */
 function Empty({ onNew }: { onNew(): void }) {
-  const steps = [
-    { title: "Buyum qoʻshing", text: "Nomi, soni va kategoriyasi" },
-    { title: "Buyurtmaga biriktiring", text: "Qaysi tadbirga nechta ketadi" },
-    { title: "Floreal kuzatadi", text: "Yetishmovchilik va qaytish vaqti" },
-  ];
   return (
-    <section className="ds-xp-empty" aria-labelledby="rk-empty-h">
-      <Illustration art="rekvizit" className="ds-xp-empty-art" />
-      <div className="ds-xp-empty-text">
-        <h2 id="rk-empty-h">Rekvizitlaringizni bir joyga yigʻing</h2>
-        <p className="ds-body-sm ds-secondary">Vaza, arka, shamdon — har birini bir marta kiriting. Qaysi tadbirga ketgani va qachon qaytishini Floreal oʻzi kuzatadi.</p>
-      </div>
-      <Button onClick={onNew}>Rekvizit qoʻshish</Button>
-      <ol className="ds-xp-steps">
-        {steps.map((s, i) => (
-          <li key={s.title}>
-            <span aria-hidden>{i + 1}</span>
-            <div>
-              <strong>{s.title}</strong>
-              <span>{s.text}</span>
-            </div>
-          </li>
-        ))}
-      </ol>
-    </section>
+    <SetupEmpty
+      id="rk-empty-h"
+      art="rekvizit"
+      title="Rekvizitlaringizni bir joyga yigʻing"
+      text="Vaza, arka, shamdon — har birini bir marta kiriting. Qaysi tadbirga ketgani va qachon qaytishini Floreal oʻzi kuzatadi."
+      actions={<Button onClick={onNew}>Rekvizit qoʻshish</Button>}
+      steps={[
+        { title: "Buyum qoʻshing", text: "Nomi, soni va kategoriyasi" },
+        { title: "Buyurtmaga biriktiring", text: "Qaysi tadbirga nechta ketadi" },
+        { title: "Floreal kuzatadi", text: "Yetishmovchilik va qaytish vaqti" },
+      ]}
+    />
   );
 }

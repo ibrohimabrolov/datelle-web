@@ -9,7 +9,6 @@ export const DOC_LANGS: { value: DocLang; label: string }[] = [
   { value: "uz", label: "Oʻzbekcha" },
   { value: "ru", label: "Русский" },
 ];
-export const isDocLang = (v: unknown): v is DocLang => v === "uz" || v === "ru";
 
 const MONTHS_RU = ["января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа", "сентября", "октября", "ноября", "декабря"];
 const EVENTS_RU: Record<string, string> = {

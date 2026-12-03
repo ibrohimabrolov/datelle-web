@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { api, ApiError, useToday } from "@/lib/api";
-import { dayLabel, WD_SHORT, weekdayIdx } from "@/lib/dates";
+import { dayLabel, dayShort, WD_SHORT, weekdayIdx } from "@/lib/dates";
 import { eventLabel, eventTone } from "@/lib/studio/calendar";
 import { PROP_CATEGORIES, propCategory, type PropCategory } from "@/lib/studio/props";
 import { Button } from "./Button";
@@ -13,13 +13,13 @@ import { ConfirmDialog, Menu, Modal } from "./Modal";
 import { Overlay } from "./Overlay";
 import { PhotoTile, type Photo } from "./Photo";
 import type { ToastMsg } from "./Toast";
-import { dShort, PropThumb, type PropItem } from "./screens/Rekvizit";
+import { PropThumb, type PropItem } from "./screens/Rekvizit";
+import { SelectChevron } from "./Fields";
 
 type Booking = { id: string; orderId: string; client: string; venue: string | null; eventType: string; date: string; qty: number; outstanding: number; accounted: number; short: boolean; overdue: boolean };
 type Hist = { id: string; action: string; diff: Record<string, unknown> | null; at: string; actor: string | null };
 type PropFull = PropItem & { shortages: { date: string; need: number; have: number; missing: number; orders: number }[]; bookings: Booking[]; history: Hist[] };
 
-const SelectChevron = () => <StudioIcon name="chevron-down" size={20} />;
 const first = (n: string | null) => (n ?? "").split(" ")[0];
 const digits = (v: string) => {
   const d = v.replace(/\D/g, "").slice(0, 5);
@@ -187,7 +187,7 @@ export function PropDetail({ id, canDelete, onClose, onEdit, onReturn, onShortag
               </span>
               <div>
                 <b>
-                  {dShort(s.date)} · {s.missing} ta yetishmaydi
+                  {dayShort(s.date)} · {s.missing} ta yetishmaydi
                 </b>
                 <span>{s.orders > 1 ? `${s.orders} ta tadbir bir kunda: ${s.need} ta kerak, ${s.have} ta bor` : `${s.need} ta kerak, ${s.have} ta bor`} · Yechim tanlash</span>
               </div>
@@ -218,7 +218,7 @@ export function PropDetail({ id, canDelete, onClose, onEdit, onReturn, onShortag
                   <span>
                     <span>{b.client}</span>
                     <span data-alert={b.short || b.overdue || undefined}>
-                      {[`${dShort(b.date)}, ${WD_SHORT[weekdayIdx(b.date)].toLowerCase()}`, b.venue, eventLabel(b.eventType)].filter(Boolean).join(" · ")}
+                      {[`${dayShort(b.date)}, ${WD_SHORT[weekdayIdx(b.date)].toLowerCase()}`, b.venue, eventLabel(b.eventType)].filter(Boolean).join(" · ")}
                       {b.overdue ? " · qaytmagan" : ""}
                     </span>
                   </span>
@@ -318,7 +318,7 @@ export function PropDetail({ id, canDelete, onClose, onEdit, onReturn, onShortag
 
 function historyLine(h: Hist): { title: string; meta: string; value: string; tone?: "plus" | "minus" } {
   const d = h.diff ?? {};
-  const when = dShort(new Date(Date.parse(h.at) + 5 * 3600_000).toISOString().slice(0, 10));
+  const when = dayShort(new Date(Date.parse(h.at) + 5 * 3600_000).toISOString().slice(0, 10));
   const who = first(h.actor);
   const num = (k: string) => Number(d[k] ?? 0);
   switch (h.action) {
@@ -331,7 +331,7 @@ function historyLine(h: Hist): { title: string; meta: string; value: string; ton
       return { title: off ? `Qaytdi · ${parts}` : "Qaytdi", meta: `${when} · ${String(d.client ?? "")}dan`, value: `+ ${back}`, tone: "plus" };
     }
     case "book":
-      return { title: num("qty") ? "Tadbirga biriktirildi" : "Biriktirish olib tashlandi", meta: `${when} · ${String(d.client ?? "")} · ${d.date ? dShort(String(d.date)) : ""}`, value: num("qty") ? `× ${num("qty")}` : "—" };
+      return { title: num("qty") ? "Tadbirga biriktirildi" : "Biriktirish olib tashlandi", meta: `${when} · ${String(d.client ?? "")} · ${d.date ? dayShort(String(d.date)) : ""}`, value: num("qty") ? `× ${num("qty")}` : "—" };
     case "repaired":
       return { title: "Taʼmirdan qaytdi", meta: [when, who].filter(Boolean).join(" · "), value: `+ ${num("qty")}`, tone: "plus" };
     case "writeoff":
@@ -517,7 +517,7 @@ export function ReturnPanel({ orderId, onClose, onDone }: { orderId: string; onC
               {eventLabel(data.order.eventType)}
             </span>
             <p className="ds-h1">{data.order.client}</p>
-            <p className="ds-body ds-secondary">{[data.order.venue, dShort(data.order.date), `${total} buyum`].filter(Boolean).join(" · ")}</p>
+            <p className="ds-body ds-secondary">{[data.order.venue, dayShort(data.order.date), `${total} buyum`].filter(Boolean).join(" · ")}</p>
           </div>
           {late > 0 && (
             <div className="ds-alert" data-tone="danger" role="note">
@@ -526,7 +526,7 @@ export function ReturnPanel({ orderId, onClose, onDone }: { orderId: string; onC
               </span>
               <div>
                 <b>{late} kun kechikdi</b>
-                <span>Qaytish sanasi {dShort(addOne(data.order.date))} edi.</span>
+                <span>Qaytish sanasi {dayShort(addOne(data.order.date))} edi.</span>
               </div>
             </div>
           )}

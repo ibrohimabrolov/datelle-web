@@ -3,6 +3,7 @@
 import { useId, useRef, type InputHTMLAttributes, type ReactNode } from "react";
 import { dayLabel, dayShort, todayISO } from "@/lib/dates";
 import { groupThousands, parseMoney } from "@/lib/studio/orders";
+import { StudioIcon } from "./icons";
 
 /* Figma Input: label 13/18 · field 48 · helper/error 13/18. Wires label, error and aria for every field. */
 export function Field({
@@ -106,3 +107,6 @@ export function DateInput({ value, onChange, ...rest }: Base & { value: string; 
     </div>
   );
 }
+
+/* Chevron for native <select> fields (forms in Xarajatlar, Rekvizit, Jamoa jadvali) */
+export const SelectChevron = () => <StudioIcon name="chevron-down" size={20} />;

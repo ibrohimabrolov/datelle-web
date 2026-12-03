@@ -9,14 +9,14 @@ import { handleStaffStart, handleTaskCallback } from "@/server/panel/staffBot";
 import { botConfig, panelUrl } from "@/server/telegram/config";
 import { inviteForBot } from "@/server/panel/team";
 import { parseCommand, parseInvite, replyTo, type InviteInfo, type TgUpdate } from "@/server/telegram/messages";
-import { verifyWebhookSecret } from "@/server/telegram/signature";
+import { verifySecret } from "@/server/telegram/signature";
 
 const MAX_BODY = 64 * 1024;
 
 export const POST = route(async (req: NextRequest) => {
   const cfg = botConfig();
   if (!cfg) throw new HttpError(503, "bot_disabled", "Bot sozlanmagan");
-  if (!verifyWebhookSecret(req.headers.get("x-telegram-bot-api-secret-token"), cfg.webhookSecret)) {
+  if (!verifySecret(req.headers.get("x-telegram-bot-api-secret-token"), cfg.webhookSecret)) {
     throw new HttpError(401, "bad_secret", "Ruxsat yoʻq");
   }
 

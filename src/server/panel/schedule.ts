@@ -8,11 +8,11 @@ import { HttpError } from "../http";
 import { phoneSchema } from "../phone";
 import { audit, type StudioCtx } from "./auth";
 import { notifyTask, resetAnswers } from "./staffBot";
+import { UUID_RE } from "@/server/ids";
 
 /* Jamoa jadvali (Figma 09 · Jamoa jadvali) — owner and manager.
    staff = the crew roster (no sign-in needed); tasks = jobs on a day, linked to an order or not, with 0…n people. */
 
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const TIME = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Vaqt notoʻgʻri");
 const opt = (max: number) => z.string().trim().max(max, `Koʻpi bilan ${max} ta belgi`).optional().nullable().transform((v) => v || null);
 

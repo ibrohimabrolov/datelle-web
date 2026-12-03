@@ -18,6 +18,7 @@ import { OrderForm } from "../OrderForm";
 import { useStudio } from "../PanelProvider";
 import { SettingsLink } from "../Shell";
 import { Toast, type ToastMsg } from "../Toast";
+import { cap1 } from "@/lib/text";
 
 type Lite = { id: string; date: string; client: string; phone: string; venue: string | null; eventType: string; total: number; paid: number; balance: number };
 type Point = { key: string; paid: number };
@@ -35,7 +36,6 @@ type Dash = {
 };
 
 const SHORT = ["Yan", "Fev", "Mar", "Apr", "May", "Iyn", "Iyl", "Avg", "Sen", "Okt", "Noy", "Dek"];
-const cap1 = (s: string) => s[0].toUpperCase() + s.slice(1);
 const rowDate = (iso: string, today: string) =>
   iso === today ? "Bugun" : iso === addDays(today, 1) ? "Ertaga" : `${Number(iso.slice(8, 10))}-${MONTHS[Number(iso.slice(5, 7)) - 1]}, ${WD_SHORT[weekdayIdx(iso)].toLowerCase()}`;
 const tashkentHour = () => (new Date().getUTCHours() + 5) % 24;

@@ -2,8 +2,8 @@ import type { NextRequest } from "next/server";
 import { assertSameOrigin, json, route } from "@/server/http";
 import { requireStudio } from "@/server/panel/auth";
 import { revokeInvite } from "@/server/panel/team";
+import { UUID_RE } from "@/server/ids";
 
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export const DELETE = route<RouteContext<"/api/panel/invites/[id]">>(async (req: NextRequest, { params }) => {
   assertSameOrigin(req);

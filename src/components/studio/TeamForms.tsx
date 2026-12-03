@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { api, ApiError } from "@/lib/api";
-import { addDays, dayLabel, WD_SHORT, weekdayIdx } from "@/lib/dates";
+import { addDays, dayLabel, dayShort, WD_SHORT, weekdayIdx } from "@/lib/dates";
 import { eventLabel, eventTone } from "@/lib/studio/calendar";
 import { groupThousands } from "@/lib/studio/orders";
 import { initials, kindLabel, LONG_DAY_H, overlaps, span, STAFF_ROLES, TASK_KINDS, toMin, type TaskKind } from "@/lib/studio/team";
@@ -14,9 +14,9 @@ import { StudioIcon } from "./icons";
 import { ConfirmDialog, Menu, Modal } from "./Modal";
 import { Overlay } from "./Overlay";
 import type { ToastMsg } from "./Toast";
-import { dShort, timeRange, weekHours, weekLabel, type Layer, type Staff, type Task, type Week } from "./screens/Jadval";
+import { timeRange, weekHours, weekLabel, type Layer, type Staff, type Task, type Week } from "./screens/Jadval";
+import { SelectChevron } from "./Fields";
 
-const SelectChevron = () => <StudioIcon name="chevron-down" size={20} />;
 type OrderOpt = { id: string; client: string; venue: string | null; date: string };
 type TaskFull = {
   id: string; orderId: string | null; kind: TaskKind; day: string; startsAt: string; endsAt: string | null; place: string | null; note: string | null;
@@ -307,7 +307,7 @@ export function TaskForm({ taskId, presetStaff, staff, onClose, onSaved }: { tas
                 Telegram orqali xabar berish
               </span>
               <span className="ds-body-sm ds-secondary" id="jj-notify-sub">
-                {day ? `Hozir va ${dShort(addDays(day, -1))} soat 20:00 da eslatma` : "Hozir va oldingi kuni 20:00 da eslatma"}
+                {day ? `Hozir va ${dayShort(addDays(day, -1))} soat 20:00 da eslatma` : "Hozir va oldingi kuni 20:00 da eslatma"}
               </span>
             </span>
             <button type="button" role="switch" aria-checked={notify} aria-labelledby="jj-notify" aria-describedby="jj-notify-sub" className="ds-switch" onClick={() => setNotify((v) => !v)} />
@@ -498,7 +498,7 @@ export function TaskPanel({ id, onClose, open, toast, onRemoved }: { id: string;
       {confirm && t && (
         <ConfirmDialog
           title="Vazifani oʻchirasizmi?"
-          description={`${kindLabel(t.kind)} · ${dShort(t.day)} ${t.startsAt}. Jadvaldan olib tashlanadi.`}
+          description={`${kindLabel(t.kind)} · ${dayShort(t.day)} ${t.startsAt}. Jadvaldan olib tashlanadi.`}
           confirm="Oʻchirish"
           tone="destructive"
           onClose={() => setConfirm(false)}
@@ -573,7 +573,7 @@ export function StaffPanel({ id, week, onClose, open, onRemoved }: { id: string;
           </span>
           <div>
             <b>
-              {dShort(long.d)} — {Math.round(long.h)} soatlik kun
+              {dayShort(long.d)} — {Math.round(long.h)} soatlik kun
             </b>
             <span>{long.ts.map((t) => `${t.startsAt} ${[t.place, kindLabel(t.kind).toLowerCase()].filter(Boolean).join("da ")}`).join(", ")}</span>
           </div>

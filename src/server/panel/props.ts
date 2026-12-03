@@ -8,12 +8,12 @@ import { HttpError } from "../http";
 import { createExpense } from "./expenses";
 import { assertFile, fileUrl } from "./files";
 import { audit, type StudioCtx } from "./auth";
+import { UUID_RE } from "@/server/ids";
 
 /* Rekvizit (Figma 08 · Rekvizit) — owner and manager (stock, not money).
    Units leave on the event day and stay "out" until a return is accepted. Warehouse stock is derived:
    stock = total − repair − out. Shortage on a day D (next 30 days) = units booked for D − (total − repair), and today also minus units still out from earlier events. */
 
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const notFound = () => new HttpError(404, "not_found", "Rekvizit topilmadi");
 const MAX_QTY = 100_000;
 const qty = (label: string) => z.number({ error: `${label}ni kiriting` }).int(`${label} butun son boʻlsin`).min(0, `${label} manfiy boʻlmaydi`).max(MAX_QTY, `${label} juda katta`);

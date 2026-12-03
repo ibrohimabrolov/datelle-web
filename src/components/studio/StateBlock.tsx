@@ -54,3 +54,29 @@ export function StateBlock({
     </div>
   );
 }
+
+/* First-run screen of a section (Xarajatlar, Rekvizit, Jamoa jadvali): 3D art, heading, text,
+   the main action and three numbered steps. */
+export function SetupEmpty({ id, art, title, text, actions, steps }: { id: string; art: StudioArt; title: ReactNode; text: string; actions: ReactNode; steps: { title: string; text: string }[] }) {
+  return (
+    <section className="ds-xp-empty" aria-labelledby={id}>
+      <Illustration art={art} className="ds-xp-empty-art" />
+      <div className="ds-xp-empty-text">
+        <h2 id={id}>{title}</h2>
+        <p className="ds-body-sm ds-secondary">{text}</p>
+      </div>
+      {actions}
+      <ol className="ds-xp-steps">
+        {steps.map((s, i) => (
+          <li key={s.title}>
+            <span aria-hidden>{i + 1}</span>
+            <div>
+              <strong>{s.title}</strong>
+              <span>{s.text}</span>
+            </div>
+          </li>
+        ))}
+      </ol>
+    </section>
+  );
+}
