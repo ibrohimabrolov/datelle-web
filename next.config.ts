@@ -5,7 +5,25 @@ import type { NextConfig } from "next";
 const MARKETPLACE = process.env.MARKETPLACE === "on";
 const MARKETPLACE_ROUTES = ["/bozor", "/studiyalar", "/studio/:slug", "/studio/:slug/taklif", "/kirish", "/sorov/:path*", "/bronlarim", "/hamkorlar/:path*", "/hamkorlar", "/kafolat", "/biz-haqimizda", "/yordam", "/oferta"];
 
+/* Pages may only be framed by ourselves — except the panel, which Telegram Web opens as a Mini App
+   in an iframe. /api is left out: file responses set their own stricter CSP. */
+const TELEGRAM_FRAMES = "https://web.telegram.org https://*.telegram.org https://telegram.org";
+const securityHeaders = [
+  { key: "X-Content-Type-Options", value: "nosniff" },
+  { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
+];
+
 const nextConfig: NextConfig = {
+  poweredByHeader: false,
+  async headers() {
+    return [
+      { source: "/:path*", headers: securityHeaders },
+      { source: "/((?!api/).*)", headers: [{ key: "Content-Security-Policy", value: "frame-ancestors 'self'" }] },
+      // later rule wins for the same key
+      { source: "/panel/:path*", headers: [{ key: "Content-Security-Policy", value: `frame-ancestors 'self' ${TELEGRAM_FRAMES}` }] },
+      { source: "/panel", headers: [{ key: "Content-Security-Policy", value: `frame-ancestors 'self' ${TELEGRAM_FRAMES}` }] },
+    ];
+  },
   async redirects() {
     return [
       // the landing moved from /biznes to the root (2026-11-19) — keep old shared links working

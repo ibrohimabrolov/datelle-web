@@ -25,7 +25,12 @@ export function assertSameOrigin(req: NextRequest) {
   const ct = req.headers.get("content-type") ?? "";
   if (!ct.includes("application/json")) throw new HttpError(415, "unsupported_media_type", "JSON kutilgan");
   const origin = req.headers.get("origin");
-  if (origin && new URL(origin).host !== req.headers.get("host")) throw new HttpError(403, "bad_origin", "Ruxsat yoʻq");
+  if (!origin) return;
+  let host: string | null = null;
+  try {
+    host = new URL(origin).host; // "null" (sandboxed iframes, file://) is not a URL → rejected below
+  } catch {}
+  if (host !== req.headers.get("host")) throw new HttpError(403, "bad_origin", "Ruxsat yoʻq");
 }
 
 export async function body<T>(req: NextRequest, schema: ZodType<T>): Promise<T> {
@@ -59,4 +64,14 @@ export function route<C = unknown>(fn: Handler<C>): Handler<C> {
       return json({ error: { code: "internal", message: "Serverda xatolik. Birozdan keyin urinib koʻring." } }, { status: 500 });
     }
   };
+}
+
+/* The client marketplace is frozen (next.config MARKETPLACE): its pages redirect home, and its
+   APIs answer 404 unless MARKETPLACE=on, so nobody can send OTPs or write leads/requests behind the UI. */
+export const marketplaceOn = () => process.env.MARKETPLACE === "on";
+export function marketRoute<C = unknown>(fn: Handler<C>): Handler<C> {
+  return route<C>(async (req, ctx) => {
+    if (!marketplaceOn()) throw new HttpError(404, "not_found", "Topilmadi");
+    return fn(req, ctx);
+  });
 }

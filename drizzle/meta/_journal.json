@@ -78,6 +78,13 @@
       "when": 1795958302111,
       "tag": "0010_phase2",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1796292020042,
+      "tag": "0011_sessions_expires_idx",
+      "breakpoints": true
     }
   ]
 }

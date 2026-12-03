@@ -9,8 +9,9 @@ export const smsMode = (): SmsMode => {
   const m = process.env.SMS_PROVIDER;
   return m === "eskiz" || m === "demo" ? m : "console";
 };
-/* The code may be echoed back to the browser only when no real SMS is sent */
-export const echoCode = () => smsMode() !== "eskiz";
+/* The code may be echoed back to the browser only when no real SMS is sent — and never on the
+   production deployment, even if SMS_PROVIDER=demo was left there by mistake */
+export const echoCode = () => smsMode() !== "eskiz" && process.env.VERCEL_ENV !== "production";
 
 let eskizToken: { value: string; exp: number } | null = null;
 
