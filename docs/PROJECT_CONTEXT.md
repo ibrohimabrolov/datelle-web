@@ -37,7 +37,7 @@
 | `ADMIN_PASSWORD` | Ibrohim qoʻygan oddiy demo parol — **real ishga tushirishdan oldin almashtirish** |
 | `SMS_PROVIDER` | endi ishlatilmaydi (marketplace bilan ketdi) — Vercel'dan oʻchirsa boʻladi |
 | `OTP_PEPPER` | admin cookie imzosiga qoʻshiladigan sir (ixtiyoriy, uzun tasodifiy satr tavsiya) |
-| `TELEGRAM_BOT_TOKEN`, `CRON_SECRET`, `NEXT_PUBLIC_TELEGRAM_BOT_USERNAME` (+ ixtiyoriy `TELEGRAM_WEBHOOK_SECRET`, `TELEGRAM_MINIAPP_URL`) | *(Floreal bot)* — Ibrohim Production'ga qoʻydi (2026-11-14, eski `@datelle_bot`). 2026-11-18 dan: yangi bot `@floreal_uz_bot` token'i + username shu env'larga, BotFather `/setdomain` → floreal-uz.vercel.app (Ibrohim qiladi). Ixtiyoriy `SITE_URL` — sayt manzilini qoʻlda belgilash. Yoʻq boʻlsa bot/cron 503, build oʻtkazib yuboradi — `docs/studio/TELEGRAM.md` |
+| `TELEGRAM_BOT_TOKEN`, `CRON_SECRET`, `NEXT_PUBLIC_TELEGRAM_BOT_USERNAME` (+ ixtiyoriy `TELEGRAM_WEBHOOK_SECRET`, `TELEGRAM_MINIAPP_URL`) | *(Floreal bot)* — Ibrohim Production'ga qoʻydi (2026-11-14, eski `@datelle_bot`). 2026-11-18 dan: yangi bot `@floreal_uz_bot` token'i + username shu env'larga, BotFather `/setdomain` → floreal.uz. Ixtiyoriy `SITE_URL` — sayt manzilini qoʻlda belgilash. Yoʻq boʻlsa bot/cron 503, build oʻtkazib yuboradi — `docs/studio/TELEGRAM.md` |
 
 ---
 
@@ -51,7 +51,7 @@
 - **Backend:** monolit — Next route handlers + **Postgres 16** + **Drizzle ORM 0.45** (`casing: snake_case`), `pg`, `zod 4`, `server-only`.
 - **Testlar:** `node:test` + `tsx`; Playwright (Chromium muhitda oʻrnatilgan) + `@axe-core/playwright`. CI — GitHub Actions (`.github/workflows/ci.yml`).
 - **Root layout'lar:** ikkita — `app/(uz)` (landing `/`, panel, admin, maxfiylik) va `app/(ru)` (`/ru`); server HTML'da toʻgʻri `<html lang>`. Moslanmagan URL → `app/global-not-found.tsx` (`experimental.globalNotFound`).
-- **CSS:** har sahifada faqat `components/root/base.css` (Tailwind preflight). Landing — `components/landing/landing.css`, panel — `studio/tokens.css` + `panel/studio.css`, eski DS (`components/content/legacy.css`) — faqat admin va maxfiylik. CSS modullari ishlamaydi (turbopack Tailwind qoidasi `*.css` ni global qiladi) — prefiksli global klasslar.
+- **CSS:** har sahifada faqat `components/root/base.css` (Tailwind preflight). Landing — `components/landing/landing.css`, panel — `studio/tokens.css` + `app/(uz)/panel/studio.css`, eski DS (`components/content/legacy.css`) — faqat admin va maxfiylik. CSS modullari ishlamaydi (turbopack Tailwind qoidasi `*.css` ni global qiladi) — prefiksli global klasslar.
 
 ### Muhim tamoyillar
 - Statik shell + klientda `/api/*` dan maʼlumot (skeleton bilan). `useToday()` SSR'da `null` — statik HTML'ga sana "yopishib qolmasin".
@@ -82,7 +82,7 @@ tests/                 # unit/telegram/studio (npm test), api.test.ts, panel.tes
 BACKEND.md             # backend: env, test, deploy, panel API jadvali
 ```
 
-Floreal kodi (**main'da, jonli** — https://floreal-uz.vercel.app/panel, 2026-11-15): `src/app/panel/` (layout + `(app)` shell, `kirish`, `onboarding`), `src/components/studio/` (PanelProvider, Shell, Button, icons, telegram, screens/*), `src/server/panel/` (auth, service), `src/server/telegram/` (bot), `src/app/api/panel/*`, `/api/telegram/webhook`, `/api/cron/daily`; dizayn tizimi `src/studio/tokens.css` + `src/app/panel/studio.css`; jadvallar `drizzle/0001_studio.sql`. API jadvali — `BACKEND.md` oxirida.
+Panel kodi: `src/app/(uz)/panel/` (layout + `(app)` shell, `kirish`, `onboarding`, `taklif`), `src/components/studio/` (PanelProvider, Shell, Fields, KpiTile, StateBlock, icons, screens/*), `src/server/panel/` (auth, service, orders, expenses, props, schedule, …), `src/server/telegram/` (bot), `src/app/api/panel/*`, `/api/telegram/webhook`, `/api/cron/daily`; dizayn tizimi `src/studio/tokens.css` + `src/app/(uz)/panel/studio.css`. API jadvali — `BACKEND.md` oxirida.
 
 ---
 
