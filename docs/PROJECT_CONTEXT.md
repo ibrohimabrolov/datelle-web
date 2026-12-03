@@ -154,7 +154,7 @@ Panel API toʻliq jadvali — `BACKEND.md`. Sayt darajasida:
 
 1. **Maʼlumotlar joylashuvi** — birinchi studiya real mijoz maʼlumotini kiritishidan **oldin** bazani Oʻzbekistondagi provayderga koʻchirish (shaxsiy maʼlumotlar qonuni). Yurist bilan: maxfiylik siyosati matni (`/maxfiylik` — hozir «loyiha»).
 2. **Vercel Hobby → Pro** — Hobby tijoriy foydalanishga ruxsat bermaydi; birinchi pullik studiyadan oldin.
-3. **Demolar / sotuv** — studiyalarga demo, javoblar v1.1 tartibini belgilaydi.
+3. **Demolar / sotuv** — studiyalarga demo, javoblar v1.1 tartibini belgilaydi. Demoda ko'rsatish uchun v1.1 konseptlari Figma'da: sahifa `🧪 v1.1 · Konseptlar` (smeta → taklif, so'rovlar + sanani ushlash, tadbir kuni varag'i); research va demo savollari — claude.ai artifact «Floreal — keyingi funksiyalar: research va dizayn» (CHANGELOG 2026-12-03).
 4. **Audit qolgan bandlari** (claude.ai artifact «Floreal web — kod auditi»): admin kirishi — shaxsiy akkaunt yoki Telegram + ruxsat roʻyxati (7); rasmlar Vercel Blob / S3 ga (8, ~50 studiyada); kunlik cron'ni boʻlish va qayta yuborishdan himoya (9, ~150 studiyada); obuna tugasa nima yopiladi (11, qaror).
 5. **Marketplace jadvallarini bazadan oʻchirish** — Neon zaxirasidan keyin alohida migratsiya.
 6. **Brend akkauntlari** — Instagram `@floreal.uz`; GitHub repo `datelle-web` → `floreal-web` rename (Settings → Rename, Ibrohim qiladi); Vercel'dan ishlatilmaydigan `SMS_PROVIDER` env'ni oʻchirish.
