@@ -1,0 +1,13 @@
+/* 404 and error pages — they wrap every route, so this file loads everywhere: keep it tiny,
+   prefixed (fb-) and independent of any design system. (CSS modules aren't used: the Tailwind
+   turbopack rule in next.config.ts treats every *.css as global.) */
+.fb-page { min-height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 20px; padding: 24px; text-align: center; background: #faf8f7; color: #1e1b19; font-family: var(--font-inter), ui-sans-serif, system-ui, sans-serif; }
+.fb-code { font-size: clamp(96px, 20vw, 160px); line-height: 1; font-weight: 700; letter-spacing: -0.06em; color: #1e5a45; }
+.fb-title { margin: 0; font-size: 32px; line-height: 40px; font-weight: 600; letter-spacing: -0.015em; }
+.fb-text { margin: 0; max-width: 440px; font-size: 16px; line-height: 24px; color: #675f5b; }
+.fb-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; }
+.fb-primary, .fb-secondary { display: inline-flex; align-items: center; height: 52px; padding: 0 24px; border-radius: 12px; font: inherit; font-size: 16px; font-weight: 600; text-decoration: none; cursor: pointer; }
+.fb-primary { background: #1e5a45; color: #fff; border: 0; }
+.fb-primary:hover { background: #1f4533; }
+.fb-secondary { background: #fff; color: #1e1b19; border: 1px solid #e6e1dd; }
+.fb-primary:focus-visible, .fb-secondary:focus-visible { outline: 2px solid #1e5a45; outline-offset: 2px; }

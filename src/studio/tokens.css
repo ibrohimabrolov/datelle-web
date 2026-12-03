@@ -1,7 +1,7 @@
 /* Floreal — design tokens
  * Source of truth: Figma file XNmqL3kbnh0lPpzO6ZQKUR (Variables + Text/Effect styles).
  * Generated 2026-11-12 from tokens.json — do not edit by hand; change Figma, re-export.
- * Scope: everything lives under .studio so the marketplace (:root tokens in app/globals.css) is untouched.
+ * Scope: everything lives under .studio so the legacy admin styles (:root tokens in components/content/legacy.css) are untouched.
  * Theme: light by default; dark via [data-theme="dark"] or system preference;
  *        inside Telegram Mini App, [data-platform="telegram"] maps Telegram themeParams onto semantic tokens.
  */

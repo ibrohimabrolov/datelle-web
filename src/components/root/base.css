@@ -1,0 +1,7 @@
+/* Base for every page: Tailwind's preflight reset only (the landing and the panel are built on
+   it), plus font smoothing. The legacy design system (components/content/legacy.css: tokens, utilities, t-* type
+   scale) loads only where it is still used — /admin, /maxfiylik and the 404/error pages. */
+@layer theme, base, components, utilities;
+@import "tailwindcss/preflight.css" layer(base);
+
+body { -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; }

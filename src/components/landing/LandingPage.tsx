@@ -65,12 +65,11 @@ export function landingMetadata(lang: Lang): Metadata {
 /* Shell — own design system scope (.studio tokens + .landing), no marketplace nav/footer.
    Theme: light by default, dark via the header toggle; the choice is shared with the panel ("ds-theme")
    and applied before first paint by THEME_BOOT — no flash.
-   The root <html lang> is "uz" for the whole site; the RU page sets lang on its scope and on <html> before paint. */
+   <html lang> comes from the root layout of each language (app/(uz), app/(ru)). */
 export function LandingShell({ lang, children }: { lang: Lang; children: React.ReactNode }) {
-  const boot = lang === "uz" ? THEME_BOOT : `document.documentElement.lang="${lang}";${THEME_BOOT}`;
   return (
     <div className="studio landing" id="top" lang={lang} data-theme="light" suppressHydrationWarning>
-      <script dangerouslySetInnerHTML={{ __html: boot }} />
+      <script dangerouslySetInnerHTML={{ __html: THEME_BOOT }} />
       {children}
       <Clarity />
     </div>

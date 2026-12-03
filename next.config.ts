@@ -34,6 +34,8 @@ const nextConfig: NextConfig = {
   },
   /* config options here */
   cacheComponents: true,
+  // Two root layouts (app/(uz), app/(ru)) → unmatched URLs render app/global-not-found.tsx
+  experimental: { globalNotFound: true },
   partialPrefetching: true,
   // Smeta PDF reads Inter TTFs from disk at runtime
   outputFileTracingIncludes: { "/api/panel/orders/*/smeta": ["./assets/fonts/*.ttf"] },

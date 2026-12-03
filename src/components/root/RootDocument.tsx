@@ -2,15 +2,18 @@ import type { Metadata } from "next";
 import { Inter } from "next/font/google";
 import { BRAND } from "@/config/brand";
 import { SITE_URL } from "@/config/site";
-import "./globals.css";
+import "./base.css";
 
-const inter = Inter({
+/* The site has two root layouts — app/(uz) and app/(ru) — so the server HTML carries the right
+   <html lang> (crawlers and screen readers that don't run JS). Both render this document. */
+
+export const inter = Inter({
   variable: "--font-inter",
   subsets: ["latin", "latin-ext", "cyrillic"],
   display: "swap",
 });
 
-export const metadata: Metadata = {
+export const rootMetadata: Metadata = {
   metadataBase: new URL(SITE_URL),
   title: {
     default: `${BRAND.name} — dekor studiyalari va floristlar uchun CRM`,
@@ -28,11 +31,11 @@ export const metadata: Metadata = {
   },
 };
 
-export const viewport = { themeColor: "#1e5a45" };
+export const rootViewport = { themeColor: "#1e5a45" };
 
-export default function RootLayout({ children }: LayoutProps<"/">) {
+export function RootDocument({ lang, children }: { lang: "uz" | "ru"; children: React.ReactNode }) {
   return (
-    <html lang="uz" className={inter.variable} suppressHydrationWarning>
+    <html lang={lang} className={inter.variable} suppressHydrationWarning>
       <body>{children}</body>
     </html>
   );

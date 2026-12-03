@@ -1,7 +1,7 @@
 import type { Viewport } from "next";
 import { LandingShell, landingMetadata } from "@/components/landing/LandingPage";
 import "@/studio/tokens.css";
-import "../(landing)/landing.css";
+import "@/components/landing/landing.css";
 
 export const metadata = landingMetadata("ru");
 
