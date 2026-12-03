@@ -69,11 +69,17 @@ Internal tool for studios — separate tables (`studios`, `studio_members`, `stu
 | POST | `/api/panel/onboarding` `{name, category, dailyCapacity}` | cookie | creates studio + owner; 409 if the user already owns one |
 | GET | `/api/panel/calendar?month=YYYY-MM` | member | days with data: status, load, reason/note, orders with balance; summary |
 | PUT | `/api/panel/days/:date` `{blocked, reason?, note?}` | member | close needs a reason (tamir/dam/shaxsiy/boshqa), today…+730; `warnings: ["has_orders"]` |
-| GET / POST | `/api/panel/orders` | member | list `?view&q&sort&dir&page` (30/page, counts) · create `{client…, total, advance?}` → `warnings` |
+| GET / POST | `/api/panel/orders` | member | list `?view=inquiries|upcoming|debt|past|cancelled|lost&q&sort&dir&page` (counts incl. holds) · create `{client…, total, advance?, source?, sourceNote?, inquiry?: {holdDays}}` → `warnings` |
 | GET / PATCH | `/api/panel/orders/:id` | member | detail with payments, paid, balance · edit (audit diff) |
 | POST | `/api/panel/orders/:id/status` `{to}` | member | active→done/cancelled, done/cancelled→active |
 | POST | `/api/panel/orders/:id/payments` | member | `{amount, method, paidOn?}`; `overpaid` warning |
 | GET | `/api/panel/orders/:id/events` | member | history (order + its payments) |
+| POST · PATCH/DELETE | `/api/panel/orders/:id/items` · `/items/:itemId` | member | smeta lines `{title, detail?, qty, unitPrice}`; total = Σ lines while any exist |
+| POST / DELETE | `/api/panel/orders/:id/offer` `{lang}` | member | client offer link (one live, reused) / revoke |
+| POST / DELETE | `/api/panel/orders/:id/crew` | member | crew day-of sheet link / revoke (orders only) |
+| POST | `/api/panel/orders/:id/hold` `{days 0–14}` | member | lead date hold (0 = release); `capacity_exceeded` warning |
+| POST / DELETE | `/api/panel/orders/:id/lost` `{reason?}` | member | lead lost (frees date, closes offer) / reopen |
+| POST | `/api/panel/orders/:id/convert` `{amount, method, paidOn?}` | member | lead → active order, avans = first payment |
 | DELETE | `/api/panel/payments/:id` | owner (manager: own, ≤10 min) | soft delete |
 | GET / PATCH | `/api/panel/studio` | member · owner | details + plan/trial · edit `{name?, category?, dailyCapacity?}` (audit diff) |
 | GET | `/api/panel/members` | owner | members with role, last seen, `isYou` |
