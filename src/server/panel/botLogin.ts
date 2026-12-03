@@ -1,11 +1,12 @@
 import "server-only";
-import { createHash, randomBytes, randomInt } from "node:crypto";
+import { randomBytes, randomInt } from "node:crypto";
 import { and, eq, gt, isNull, lt, sql } from "drizzle-orm";
 import { cookies } from "next/headers";
 import { db, schema } from "../db";
 import { callTelegram } from "../telegram/api";
 import { COPY, parseCommand, parseLoginCallback, parseLoginStart, type TgUpdate } from "../telegram/messages";
 import { cookieOpts } from "./auth";
+import { sha256Hex } from "@/server/ids";
 
 /* Desktop sign-in through the Telegram bot — see schema.panelLogins.
    Security: the public id only opens the request in Telegram; logging in needs the
@@ -13,7 +14,6 @@ import { cookieOpts } from "./auth";
    screens so a forwarded link can't be approved blindly. One approval → one session. */
 export const LOGIN_COOKIE = "dt_login";
 const TTL_MS = 5 * 60_000;
-const sha256 = (s: string) => createHash("sha256").update(s).digest("hex");
 
 export async function createBotLogin() {
   const id = randomBytes(16).toString("base64url"); // 22 chars
@@ -22,7 +22,7 @@ export async function createBotLogin() {
   const expiresAt = new Date(Date.now() + TTL_MS);
   // housekeeping: requests are worthless a day after they expire
   await db.delete(schema.panelLogins).where(lt(schema.panelLogins.expiresAt, new Date(Date.now() - 86_400_000)));
-  await db.insert(schema.panelLogins).values({ id, secretHash: sha256(secret), code, expiresAt });
+  await db.insert(schema.panelLogins).values({ id, secretHash: sha256Hex(secret), code, expiresAt });
   (await cookies()).set(LOGIN_COOKIE, secret, cookieOpts(expiresAt));
   return { start: `login_${id}`, code, expiresAt: expiresAt.toISOString() };
 }
@@ -36,7 +36,7 @@ export async function pollBotLogin(): Promise<PollResult> {
   const jar = await cookies();
   const secret = jar.get(LOGIN_COOKIE)?.value;
   if (!secret) return { state: "missing" };
-  const [row] = await db.select().from(schema.panelLogins).where(eq(schema.panelLogins.secretHash, sha256(secret)));
+  const [row] = await db.select().from(schema.panelLogins).where(eq(schema.panelLogins.secretHash, sha256Hex(secret)));
   if (!row) return { state: "missing" };
   if (row.declinedAt) return { state: "declined" };
   if (row.approvedAt && row.tgUser && !row.consumedAt) {

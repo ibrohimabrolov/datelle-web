@@ -16,6 +16,7 @@ import { useStudio } from "../PanelProvider";
 import { Toast, type ToastMsg } from "../Toast";
 import { SettingsLink } from "../Shell";
 import { fetchMonth, monthCache, monthKey, useDataVersion, type CalDay, type MonthData } from "../data";
+import { cap1 } from "@/lib/text";
 
 /* ── data ── */
 type Day = CalDay;
@@ -63,7 +64,6 @@ function useMonth(studioId: string | undefined, month: string) {
 }
 
 /* ── helpers ── */
-const cap1 = (s: string) => s[0].toUpperCase() + s.slice(1);
 const monthName = (m: string) => cap1(MONTHS[Number(m.slice(5, 7)) - 1]);
 const dayTitle = (iso: string) => `${Number(iso.slice(8, 10))}-${MONTHS[Number(iso.slice(5, 7)) - 1]}`;
 const MONTH_RE = /^\d{4}-(0[1-9]|1[0-2])$/;

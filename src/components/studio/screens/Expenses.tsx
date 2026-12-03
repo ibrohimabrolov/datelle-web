@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ComponentProps } from "react";
 import { api, ApiError } from "@/lib/api";
-import { addMonths, MONTHS, WD_FULL, weekdayIdx } from "@/lib/dates";
+import { addMonths, dayShort, MONTHS, WD_FULL, weekdayIdx } from "@/lib/dates";
 import { eventLabel } from "@/lib/studio/calendar";
 import { compactSum, niceMax } from "@/lib/studio/dashboard";
 import { categoryLabel, LOW_MARGIN, marginPct, sharePct, type ExpenseCategory } from "@/lib/studio/expenses";
@@ -13,10 +13,12 @@ import { EventProfitPanel } from "../EventProfit";
 import { OrderDetail } from "../OrderDetail";
 import { ExpenseDetail, ExpenseForm, type Expense } from "../ExpenseForm";
 import { StudioIcon } from "../icons";
-import { Illustration, StateBlock } from "../StateBlock";
+import { SetupEmpty, StateBlock } from "../StateBlock";
 import { useStudio } from "../PanelProvider";
 import { SettingsLink } from "../Shell";
 import { Toast, type ToastMsg } from "../Toast";
+import { cap1 } from "@/lib/text";
+import { KpiTile } from "../KpiTile";
 
 type EventRow = { id: string; client: string; venue: string | null; eventType: string; date: string; total: number; paid: number; expense: number; profit: number; count: number };
 type Overview = {
@@ -33,10 +35,8 @@ type Overview = {
 };
 
 const SHORT = ["Yan", "Fev", "Mar", "Apr", "May", "Iyn", "Iyl", "Avg", "Sen", "Okt", "Noy", "Dek"];
-const cap1 = (s: string) => s[0].toUpperCase() + s.slice(1);
 const mName = (ym: string) => MONTHS[Number(ym.slice(5, 7)) - 1];
 const mLabel = (ym: string) => `${cap1(mName(ym))} ${ym.slice(0, 4)}`;
-const dShort = (iso: string) => `${Number(iso.slice(8, 10))}-${MONTHS[Number(iso.slice(5, 7)) - 1]}`;
 const axisMln = (n: number) => String(Math.round((n / 1_000_000) * 10) / 10).replace(".", ",");
 const LIST = 6;
 const EVENTS = 4;
@@ -246,31 +246,9 @@ function Hero({ data }: { data: Overview }) {
   );
 }
 
-function Tile({ icon, title, value, empty, hint, children }: { icon: "trend-up" | "wallet" | "receipt" | "dollar-circle"; title: string; value: number; empty: boolean; hint: string; children: ReactNode }) {
-  return (
-    <article className="ds-ktile ds-xp-tile" data-empty={empty || undefined}>
-      <div className="ds-tile-main">
-        <h3>
-          <StudioIcon name={icon} variant="Filled" size={16} />
-          <span>{title}</span>
-        </h3>
-        <p className="ds-tile-val" data-tone={!empty && value < 0 ? "due" : undefined}>
-          <b>{value < 0 ? `−${groupThousands(-value)}` : groupThousands(value)}</b>
-          <span>soʻm</span>
-        </p>
-      </div>
-      <div className="ds-tile-tray">
-        {empty ? (
-          <>
-            <span className="ds-track" aria-hidden />
-            <p className="ds-body-sm ds-tertiary">{hint}</p>
-          </>
-        ) : (
-          children
-        )}
-      </div>
-    </article>
-  );
+/* Money tile: negative profit shows as "−1 200 000" in the due colour */
+function Tile({ value, empty, ...rest }: Omit<ComponentProps<typeof KpiTile>, "value" | "unit" | "tone"> & { value: number }) {
+  return <KpiTile {...rest} empty={empty} value={value < 0 ? `−${groupThousands(-value)}` : groupThousands(value)} unit="soʻm" tone={!empty && value < 0 ? "due" : undefined} />;
 }
 
 /* Sof foyda: this month vs last, two bars on one scale (Dashboard MonthBars look) */
@@ -455,7 +433,7 @@ function Recent({ data, cat, onClear, all, onAll, onOpen }: { data: Overview; ca
                 aria-label={`${e.title}, ${groupThousands(e.amount)} soʻm`}
               >
                 <td>
-                  <span className="ds-cell-main">{dShort(e.date)}</span>
+                  <span className="ds-cell-main">{dayShort(e.date)}</span>
                   <span className="ds-cell-sub">{WD_FULL[weekdayIdx(e.date)]}</span>
                 </td>
                 <td>
@@ -521,7 +499,7 @@ function EventProfits({ data, all, onAll, onOpen }: { data: Overview; all: boole
                 <div className="x-top">
                   <span className="x-who">
                     <span>{e.client}</span>
-                    <span>{[e.venue, eventLabel(e.eventType), dShort(e.date)].filter(Boolean).join(" · ")}</span>
+                    <span>{[e.venue, eventLabel(e.eventType), dayShort(e.date)].filter(Boolean).join(" · ")}</span>
                   </span>
                   <span className="x-profit" data-low={low || undefined}>
                     <span>{e.profit < 0 ? `−${groupThousands(-e.profit)}` : groupThousands(e.profit)}</span>
@@ -545,34 +523,18 @@ function EventProfits({ data, all, onAll, onOpen }: { data: Overview; all: boole
 
 /* ── S9 · Xarajatlar · boʻsh (499:10752) ── */
 function Empty({ onNew }: { onNew(): void }) {
-  const steps = [
-    { title: "Xarajatni yozing", text: "Summa va kategoriya — 10 soniya" },
-    { title: "Tadbirga bogʻlang", text: "Qaysi toʻy yoki bazm uchun" },
-    { title: "Foydani koʻring", text: "Har tadbir va har oy boʻyicha" },
-  ];
   return (
-    <section className="ds-xp-empty" aria-labelledby="xp-empty-h">
-      <Illustration art="pul" className="ds-xp-empty-art" />
-      <div className="ds-xp-empty-text">
-        <h2 id="xp-empty-h">
-          Har bir tadbirning
-          <br />
-          sof foydasini koʻring
-        </h2>
-        <p className="ds-body-sm ds-secondary">Gul, transport va ish haqini yozib boring. Tushumni Floreal buyurtmalardan oʻzi oladi — foyda avtomatik hisoblanadi.</p>
-      </div>
-      <Button onClick={onNew}>Xarajat qoʻshish</Button>
-      <ol className="ds-xp-steps">
-        {steps.map((s, i) => (
-          <li key={s.title}>
-            <span aria-hidden>{i + 1}</span>
-            <div>
-              <strong>{s.title}</strong>
-              <span>{s.text}</span>
-            </div>
-          </li>
-        ))}
-      </ol>
-    </section>
+    <SetupEmpty
+      id="xp-empty-h"
+      art="pul"
+      title={<>Har bir tadbirning<br />sof foydasini koʻring</>}
+      text="Gul, transport va ish haqini yozib boring. Tushumni Floreal buyurtmalardan oʻzi oladi — foyda avtomatik hisoblanadi."
+      actions={<Button onClick={onNew}>Xarajat qoʻshish</Button>}
+      steps={[
+        { title: "Xarajatni yozing", text: "Summa va kategoriya — 10 soniya" },
+        { title: "Tadbirga bogʻlang", text: "Qaysi toʻy yoki bazm uchun" },
+        { title: "Foydani koʻring", text: "Har tadbir va har oy boʻyicha" },
+      ]}
+    />
   );
 }

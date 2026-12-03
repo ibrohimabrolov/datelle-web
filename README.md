@@ -10,7 +10,7 @@ npm run db:deploy            # migratsiyalar
 npm run dev                  # http://localhost:3000
 ```
 
-Loyiha konteksti (yangi chat uchun boshlash nuqtasi): **[docs/PROJECT_CONTEXT.md](./docs/PROJECT_CONTEXT.md)**
+Loyiha konteksti (yangi chat uchun boshlash nuqtasi): **[docs/PROJECT_CONTEXT.md](./docs/PROJECT_CONTEXT.md)** · tarix va qarorlar: **[docs/CHANGELOG.md](./docs/CHANGELOG.md)**
 
 Backend (Postgres, API, auth, admin): **[BACKEND.md](./BACKEND.md)**
 

@@ -7,11 +7,11 @@ import { categoryLabel, EXPENSE_CATEGORIES, type ExpenseCategory } from "@/lib/s
 import { groupThousands } from "@/lib/studio/orders";
 import { Button } from "./Button";
 import { Field, MoneyInput } from "./Fields";
-import { StudioIcon } from "./icons";
 import { ConfirmDialog, Menu, Modal } from "./Modal";
 import { Overlay } from "./Overlay";
 import { PhotoField, PhotoView, type Photo } from "./Photo";
 import { useStudio } from "./PanelProvider";
+import { SelectChevron } from "./Fields";
 
 export type Expense = {
   id: string;
@@ -28,7 +28,6 @@ export type Expense = {
 type Options = { orders: { id: string; client: string; venue: string | null; date: string }[]; members: { id: string; name: string; role: string }[] };
 
 const orderLine = (o: { client: string; venue: string | null; date: string }) => [o.client, o.venue, dayShort(o.date)].filter(Boolean).join(" · ");
-const SelectChevron = () => <StudioIcon name="chevron-down" size={20} />;
 
 /* Figma S9 · Xarajatlar · qoʻshish (modal 480, 499:11777): Summa · Kategoriya chips · Nima uchun · Tadbir · Sana + Kim toʻladi · Bekor / Qoʻshish.
    The same dialog edits an existing expense (title "Xarajatni tahrirlash", primary "Saqlash"). */

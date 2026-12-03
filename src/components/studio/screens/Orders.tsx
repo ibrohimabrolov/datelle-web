@@ -18,13 +18,13 @@ import { Menu } from "../Modal";
 import { BulkRemind, initials } from "../BulkRemind";
 import { Toast, type ToastMsg } from "../Toast";
 import { SettingsLink } from "../Shell";
+import { cap1 } from "@/lib/text";
 
 const BASE = "/panel/buyurtmalar";
 const VIEW_LABEL: Record<OrderView, string> = { upcoming: "Kelgusi", debt: "Qoldiq bor", past: "Oʻtgan", cancelled: "Bekor qilingan" };
 const monthName = (iso: string) => MONTHS[Number(iso.slice(5, 7)) - 1];
 const fmtPhone = (p: string) => p.replace(/^(\+998)(\d{2})(\d{3})(\d{2})(\d{2})$/, "$1 $2 $3 $4 $5");
 const dayMonth = (iso: string) => `${Number(iso.slice(8, 10))}-${MONTHS[Number(iso.slice(5, 7)) - 1]}`;
-const cap1 = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 const ymLabel = (ym: string) => `${cap1(MONTHS[Number(ym.slice(5, 7)) - 1])} ${ym.slice(0, 4)}`;
 const PER = [10, 20, 50] as const;
 

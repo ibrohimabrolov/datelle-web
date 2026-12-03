@@ -64,6 +64,13 @@ describe("site", () => {
     }
   });
 
+  test("server HTML carries the page language (two root layouts)", async () => {
+    const lang = async (p: string) => (await (await fetch(BASE + p)).text()).match(/<html[^>]*lang="([^"]+)"/)?.[1];
+    assert.equal(await lang("/"), "uz");
+    assert.equal(await lang("/ru"), "ru");
+    assert.equal(await lang("/maxfiylik"), "uz");
+  });
+
   test("privacy page and 404", async () => {
     assert.equal((await fetch(`${BASE}/maxfiylik`)).status, 200);
     assert.equal((await fetch(`${BASE}/yoq-sahifa`)).status, 404);

@@ -1,5 +1,5 @@
 import "server-only";
-import { createHash, randomBytes } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import { and, eq, gt, inArray, isNull, sql } from "drizzle-orm";
 import { addDays, dayLabel, todayISO } from "@/lib/dates";
 import { eventLabel } from "@/lib/studio/calendar";
@@ -10,6 +10,8 @@ import { callTelegram, sendWithRetry, TelegramError } from "../telegram/api";
 import { botConfig, botUsername } from "../telegram/config";
 import { escapeHtml, parseCommand, type SendMessage, type TgUpdate } from "../telegram/messages";
 import { audit, type StudioCtx } from "./auth";
+import { UUID_RE } from "@/server/ids";
+import { sha256Hex } from "@/server/ids";
 
 /* Jamoa jadvali · 2-bosqich — the crew in Telegram.
    1. The owner/manager shares t.me/<bot>?start=staff_<token> (7 days, one-time). Opening it binds
@@ -21,10 +23,8 @@ import { audit, type StudioCtx } from "./auth";
    against the linked staff assigned to that task. */
 
 const LINK_DAYS = 7;
-const sha = (s: string) => createHash("sha256").update(s).digest("hex");
 const STAFF_RE = /^staff_([A-Za-z0-9_-]{20,40})$/;
 const CB_RE = /^tk:(ok|no|done):([0-9a-f-]{36})$/;
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export const parseStaffStart = (param: string | undefined) => (param ? STAFF_RE.exec(param)?.[1] : undefined);
 export function parseTaskCallback(data: string | undefined) {
@@ -46,7 +46,7 @@ export async function createStaffLink(ctx: StudioCtx, id: string) {
   if (!bot) throw new HttpError(503, "bot_disabled", "Bot sozlanmagan");
   const token = randomBytes(18).toString("base64url");
   const expiresAt = new Date(Date.now() + LINK_DAYS * 86_400_000);
-  await db.update(schema.staff).set({ linkTokenHash: sha(token), linkExpiresAt: expiresAt }).where(eq(schema.staff.id, s.id));
+  await db.update(schema.staff).set({ linkTokenHash: sha256Hex(token), linkExpiresAt: expiresAt }).where(eq(schema.staff.id, s.id));
   await audit(db, { studioId: ctx.studio.id, actorId: ctx.user.id, entity: "staff", entityId: s.id, action: "link", diff: { expiresAt: expiresAt.toISOString() } });
   return { link: `https://t.me/${bot}?start=staff_${token}`, expiresAt: expiresAt.toISOString() };
 }
@@ -68,7 +68,7 @@ export async function handleStaffStart(update: TgUpdate): Promise<SendMessage | 
   const [s] = await db
     .update(schema.staff)
     .set({ telegramId: msg.from.id, linkedAt: new Date(), linkTokenHash: null, linkExpiresAt: null, telegram: msg.from.username ?? sql`${schema.staff.telegram}` })
-    .where(and(eq(schema.staff.linkTokenHash, sha(token)), gt(schema.staff.linkExpiresAt, new Date()), isNull(schema.staff.deletedAt)))
+    .where(and(eq(schema.staff.linkTokenHash, sha256Hex(token)), gt(schema.staff.linkExpiresAt, new Date()), isNull(schema.staff.deletedAt)))
     .returning({ id: schema.staff.id, name: schema.staff.name, studioId: schema.staff.studioId });
   const base = { chat_id: msg.chat.id, parse_mode: "HTML" as const };
   if (!s) return { ...base, text: "Bu link eskirgan yoki allaqachon ishlatilgan. Studiyadan yangi link soʻrang." };

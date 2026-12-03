@@ -50,7 +50,6 @@ export function verifySecret(given: string | null, secret: string | undefined | 
   if (!secret || !given) return false;
   return safeEqual(given, secret);
 }
-export const verifyWebhookSecret = verifySecret;
 
 export type InitData = {
   user: TelegramUser;

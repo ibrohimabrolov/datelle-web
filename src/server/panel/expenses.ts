@@ -7,6 +7,7 @@ import { db, schema } from "../db";
 import { HttpError } from "../http";
 import { assertFile, fileUrl } from "./files";
 import { audit, type StudioCtx } from "./auth";
+import { UUID_RE } from "@/server/ids";
 
 /* Xarajatlar (Figma 10 · Xarajatlar) — owner only, like Dashboard (MVP-SCOPE: managers don't see money totals).
    Month view is cash based, the same rule as Dashboard: Tushum = payments received in the month,
@@ -14,7 +15,6 @@ import { audit, type StudioCtx } from "./auth";
    Tadbir foydasi is per order: order total − expenses linked to it. */
 
 const MAX_SUM = 100_000_000_000;
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const YM_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
 const notFound = () => new HttpError(404, "not_found", "Xarajat topilmadi");
 
@@ -81,7 +81,6 @@ const toItem = (r: Row) => ({
   createdBy: r.created_by_name,
   receipt: r.receipt_file_id ? { id: r.receipt_file_id, url: fileUrl(r.receipt_file_id)! } : null,
 });
-export type ExpenseItem = ReturnType<typeof toItem>;
 
 /* ── month overview ── */
 export async function expenseOverview(ctx: StudioCtx, input: z.infer<typeof monthQuery>) {

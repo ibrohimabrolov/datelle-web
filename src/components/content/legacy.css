@@ -1,7 +1,7 @@
 @import "tailwindcss";
 
 /* ───────────────────────────────────────────────
-   Legacy DS (pre-Floreal) — now used only by /admin, /maxfiylik and the 404/error pages.
+   Legacy DS (pre-Floreal) — imported only by the /admin and (site) (/maxfiylik) layouts.
    The landing and the panel have their own tokens (src/studio/tokens.css).
    ─────────────────────────────────────────────── */
 :root {

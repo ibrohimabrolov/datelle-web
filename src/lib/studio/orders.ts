@@ -9,7 +9,6 @@ export type OrderView = (typeof ORDER_VIEWS)[number];
 const NEXT: Record<OrderStatus, OrderStatus[]> = { active: ["done", "cancelled"], done: ["active"], cancelled: ["active"] };
 export const canTransition = (from: OrderStatus, to: OrderStatus) => NEXT[from].includes(to);
 
-export const balanceOf = (total: number, payments: { amount: number }[]) => total - payments.reduce((s, p) => s + p.amount, 0);
 
 /* "Kechikdi" = the event already happened and money is still owed */
 export const isOverdue = (date: string, balance: number, today: string) => balance > 0 && date < today;

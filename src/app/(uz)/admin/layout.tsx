@@ -1,3 +1,4 @@
+import "@/components/content/legacy.css";
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import { AdminShell, ShellSkeleton } from "@/components/admin/AdminShell";

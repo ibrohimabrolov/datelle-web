@@ -1,5 +1,5 @@
 import "server-only";
-import { createHash, randomBytes } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import { and, desc, eq, gt, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import { SITE_URL } from "@/config/site";
@@ -7,10 +7,10 @@ import { loadSubscription } from "../subscriptions";
 import { db, schema } from "../db";
 import { HttpError } from "../http";
 import { audit, type PanelUser, type StudioCtx } from "./auth";
+import { sha256Hex } from "@/server/ids";
 
 /* Studio settings, team and invites (Tech §2–§4, MVP-SCOPE S6). */
 
-const sha256 = (s: string) => createHash("sha256").update(s).digest("hex");
 export const INVITE_DAYS = 7;
 const TOKEN_RE = /^[A-Za-z0-9_-]{16,64}$/;
 
@@ -131,7 +131,7 @@ export async function createInvite(ctx: StudioCtx) {
   const expiresAt = new Date(Date.now() + INVITE_DAYS * 86_400_000);
   const [inv] = await db
     .insert(schema.studioInvites)
-    .values({ studioId: ctx.studio.id, role: "manager", tokenHash: sha256(token), createdBy: ctx.user.id, expiresAt })
+    .values({ studioId: ctx.studio.id, role: "manager", tokenHash: sha256Hex(token), createdBy: ctx.user.id, expiresAt })
     .returning({ id: schema.studioInvites.id });
   await audit(db, { studioId: ctx.studio.id, actorId: ctx.user.id, entity: "invite", entityId: inv.id, action: "create", diff: { role: "manager", expiresAt } });
   return { id: inv.id, link: inviteLink(token), expiresAt };
@@ -172,7 +172,7 @@ async function findInvite(token: string) {
     .from(schema.studioInvites)
     .innerJoin(schema.studios, eq(schema.studios.id, schema.studioInvites.studioId))
     .leftJoin(schema.users, eq(schema.users.id, schema.studioInvites.createdBy))
-    .where(eq(schema.studioInvites.tokenHash, sha256(token)));
+    .where(eq(schema.studioInvites.tokenHash, sha256Hex(token)));
   if (!inv) throw new HttpError(404, "invite_invalid", "Taklif linki notoʻgʻri");
   return inv;
 }

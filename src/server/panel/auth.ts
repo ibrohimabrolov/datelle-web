@@ -1,11 +1,13 @@
 import "server-only";
-import { createHash, randomBytes } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import { and, asc, eq, gt, sql } from "drizzle-orm";
 import { cookies } from "next/headers";
 import type { NextRequest } from "next/server";
 import { db, schema } from "../db";
 import { HttpError } from "../http";
 import type { TelegramUser } from "../telegram/signature";
+import { UUID_RE } from "@/server/ids";
+import { sha256Hex } from "@/server/ids";
 
 /* Floreal sessions — separate cookie and scope from the marketplace (dt_session).
    Telegram Web/Desktop opens Mini Apps in an iframe, so in production the cookie is
@@ -15,7 +17,6 @@ export const STUDIO_HEADER = "x-studio-id";
 const SESSION_DAYS = 30;
 const DAY = 86_400_000;
 
-const sha256 = (s: string) => createHash("sha256").update(s).digest("hex");
 const secure = process.env.NODE_ENV === "production";
 export const cookieOpts = (expires: Date) =>
   ({ httpOnly: true, secure, sameSite: secure ? "none" : "lax", partitioned: secure, path: "/", expires }) as const;
@@ -52,14 +53,14 @@ export async function upsertTelegramUser(tg: TelegramUser) {
 export async function startPanelSession(userId: string, userAgent?: string | null) {
   const token = randomBytes(32).toString("base64url");
   const expiresAt = new Date(Date.now() + SESSION_DAYS * DAY);
-  await db.insert(schema.sessions).values({ id: sha256(token), userId, expiresAt, scope: "panel", userAgent: userAgent?.slice(0, 200) });
+  await db.insert(schema.sessions).values({ id: sha256Hex(token), userId, expiresAt, scope: "panel", userAgent: userAgent?.slice(0, 200) });
   (await cookies()).set(PANEL_COOKIE, token, cookieOpts(expiresAt));
 }
 
 export async function endPanelSession() {
   const jar = await cookies();
   const token = jar.get(PANEL_COOKIE)?.value;
-  if (token) await db.delete(schema.sessions).where(and(eq(schema.sessions.id, sha256(token)), eq(schema.sessions.scope, "panel")));
+  if (token) await db.delete(schema.sessions).where(and(eq(schema.sessions.id, sha256Hex(token)), eq(schema.sessions.scope, "panel")));
   jar.set(PANEL_COOKIE, "", cookieOpts(new Date(0)));
 }
 
@@ -78,7 +79,7 @@ export async function currentPanelUser(): Promise<PanelUser | null> {
     })
     .from(schema.sessions)
     .innerJoin(schema.users, eq(schema.users.id, schema.sessions.userId))
-    .where(and(eq(schema.sessions.id, sha256(token)), eq(schema.sessions.scope, "panel"), gt(schema.sessions.expiresAt, new Date())))
+    .where(and(eq(schema.sessions.id, sha256Hex(token)), eq(schema.sessions.scope, "panel"), gt(schema.sessions.expiresAt, new Date())))
     .limit(1);
   if (!row) return null;
 
@@ -118,7 +119,6 @@ export async function memberships(userId: string) {
     .orderBy(asc(schema.studioMembers.createdAt));
 }
 
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /* Every /api/panel/* handler starts here (Tech §3).
    Studio = x-studio-id header if sent, otherwise the user's first membership.

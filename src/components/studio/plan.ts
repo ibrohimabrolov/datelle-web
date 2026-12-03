@@ -4,7 +4,6 @@ export const TRIAL_DAYS = 30; // server: TRIAL_DAYS in src/server/panel/service.
 export const SEATS_INCLUDED = 3;
 export const PRICE_MONTH = "299 000";
 export const PRICE_YEAR = "2 990 000";
-export const PRICE_EXTRA_SEAT = "49 000";
 /* Same prices as numbers — admin's payment form pre-fills the amount from these */
 export const PRICE_MONTH_UZS = 299_000;
 export const PRICE_YEAR_UZS = 2_990_000;

@@ -20,5 +20,4 @@ if (process.env.NODE_ENV !== "production") g.__pg = pool;
 attachDatabasePool(pool);
 
 export const db = drizzle(pool, { schema, casing: "snake_case" });
-export const hasDatabase = Boolean(url);
 export { schema };
