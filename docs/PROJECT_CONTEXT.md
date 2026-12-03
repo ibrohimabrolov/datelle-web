@@ -1,8 +1,8 @@
 # Floreal (ex-Datelle) — loyiha konteksti (handoff)
 
-> Yangi chatda shu fayldan boshlang. Oxirgi yangilanish: 2026-12-03.
+> Yangi chatda shu fayldan boshlang. Oxirgi yangilanish: 2026-12-03 (kech).
 > Kod: `github.com/ibrohimabrolov/datelle-web` (private, rename `floreal-web` hali qilinmagan) · Jonli sayt: **https://floreal.uz** (Ibrohim domen oldi va ulandi, 2026-11-19; `www` → 308 apex). `floreal.uz` = studiyalar uchun landing (UZ `/`, RU `/ru`), panel `/panel`.
-> **Mijoz marketplace'i muzlatilgan va yopiq** (2026-11-19): uning sahifalari `/` ga yoʻnaltiriladi; kod joyida, `MARKETPLACE=on` env bilan qaytadi (10-boʻlim, oxirgi band). 2026-12-03 dan uning **API'lari ham yopiq** (404), `/api/me` → `{user:null}`.
+> **Mijoz marketplace'i olib tashlandi** (2026-12-03): sahifalar, API'lar, admin boʻlimlari va katalog kodi `main`dan oʻchirildi; toʻliq kod **`archive/marketplace-v1`** branch'ida (qaytarish kerak boʻlsa — shu branch'dan). Eski URL'lar `/` ga 307. Jadvallari (`vendors`, `requests`, …) bazada hali turibdi — alohida migratsiya bilan, zaxiradan keyin.
 
 > **🌸 2026-11-18 — rebrend: Datelle → *Floreal*.** Mahsulot nomi endi bitta soʻz — **Floreal** ("Studio" qoʻshimchasi yoʻq). Nom: fransuz inqilobiy kalendaridagi "gullar oyi". Logo — *Brand/Mark*: 2×2 kalendar katakchalari gullaydi, oʻng-yuqori gulbarg (`#E9806A`) = band kun. Ikkinchi bosqichda (shu kuni kechqurun) "datelle" hamma joydan olib tashlandi: repo `floreal-web`, domen `floreal-uz.vercel.app`, bot `@floreal_uz_bot`, Project hujjatlari `Floreal-*` (10-boʻlim, oxirgi ikki band).
 
@@ -100,22 +100,20 @@
 ```
 src/
   app/
-    (site)/            # ommaviy sayt: page.tsx (Home), studiyalar, studio/[slug](/taklif), kirish, sorov/[id], bronlarim, hamkorlar, ...
-    admin/             # admin panel: page (Umumiy), sorovlar, studiyalar, arizalar, lidlar
-    api/               # route handlers (pastda jadval)
-    globals.css        # dizayn tokenlari (Figma Colors Light / Light·App) + type scale `t-*`
-  components/
-    ui/                # Button, Icon (Figma 06 Icons), Logo, Form, Picker (MonthCalendar, FilterField), Calendars, VendorCard, Stepper
-    home/              # 11 ta section, Nav (NavLive + Suspense), Footer
-    catalog/ vendor/ account/ auth/ partner/ admin/
-  data/                # catalog.ts (VENDORS — seed manbai, labellar, filtrlar), images.ts, home.ts, reviews.ts
-  lib/                 # dates.ts, workhours.ts, api.ts (useApi, cachedGet, useToday), catalogClient.ts
-  server/              # db/schema.ts, db/index.ts, http.ts, auth.ts, sms.ts, phone.ts, ratelimit.ts, catalog.ts, requests.ts, admin.ts, seed.ts
+    (landing)/ ru/     # landing (uz `/`, ru `/ru`) — components/landing, oʻz CSS'i
+    (site)/maxfiylik   # maxfiylik siyosati (oddiy chrome: components/content/SiteChrome)
+    panel/             # studiya paneli (Mini App + desktop)
+    admin/             # admin: faqat /admin/floreal (obuna); /admin → /admin/floreal
+    api/               # health, panel/*, admin/*, telegram/*, cron/daily
+    globals.css        # eski DS (Tailwind + t-*) — faqat admin, maxfiylik, 404/error
+  components/          # landing/, studio/, admin/, content/, ui/ (Button, Form, Logo, Primitives)
+  lib/                 # dates.ts, api.ts (useApi, cachedGet, useToday), studio/*
+  server/              # db/, http.ts, phone.ts, ratelimit.ts, admin.ts, housekeeping.ts, subscriptions.ts, panel/*, telegram/*, pdf/*
   config/              # brand.ts, site.ts
-drizzle/               # SQL migratsiyalar (0000_init.sql)
-scripts/predeploy.ts   # Vercel build oldidan: migrate + (baza boʻsh boʻlsa) seed
-tests/                 # unit.test.ts, api.test.ts
-BACKEND.md             # backend batafsil: env, model, API, admin, deploy
+drizzle/               # SQL migratsiyalar
+scripts/predeploy.ts   # Vercel build oldidan: migratsiyalar
+tests/                 # unit/telegram/studio (npm test), api.test.ts, panel.test.ts
+BACKEND.md             # backend: env, test, deploy, panel API jadvali
 ```
 
 Floreal kodi (**main'da, jonli** — https://floreal-uz.vercel.app/panel, 2026-11-15): `src/app/panel/` (layout + `(app)` shell, `kirish`, `onboarding`), `src/components/studio/` (PanelProvider, Shell, Button, icons, telegram, screens/*), `src/server/panel/` (auth, service), `src/server/telegram/` (bot), `src/app/api/panel/*`, `/api/telegram/webhook`, `/api/cron/daily`; dizayn tizimi `src/studio/tokens.css` + `src/app/panel/studio.css`; jadvallar `drizzle/0001_studio.sql`. API jadvali — `BACKEND.md` oxirida.
@@ -144,32 +142,22 @@ pending/confirmed → cancelled (mijoz)
 
 ## 7. API
 
+Panel API toʻliq jadvali — `BACKEND.md`. Sayt darajasida:
+
 | Method | Path | Auth |
 |---|---|---|
 | GET | `/api/health` | — |
-| GET | `/api/telegram/status` | `Bearer CRON_SECRET` (2026-12-03 dan) |
-| | **Quyidagi marketplace API'lari `MARKETPLACE=on` boʻlmasa 404** (`marketRoute`, `src/server/http.ts`) | |
-| GET | `/api/vendors/search?sana&tur&tadbir&tuman&byudjet&f&saralash&limit&offset` | — (30 s cache) |
-| GET | `/api/availability?from&days&…` (≤ 62 kun) | — |
-| GET | `/api/vendors/:slug/calendar?month=YYYY-MM` | — |
-| POST | `/api/auth/otp` `{phone}` · `/api/auth/verify` `{phone,code,name?}` · `/api/auth/logout` | — / cookie |
-| GET | `/api/me` | cookie |
-| GET/POST | `/api/requests` · GET `/api/requests/:id` · POST `/api/requests/:id/cancel` | egasi |
-| POST | `/api/partners` (5/soat/IP) · `/api/leads` (10/soat/IP) | — |
+| GET | `/api/telegram/status` | `Bearer CRON_SECRET` |
+| GET | `/api/cron/daily` | `Bearer CRON_SECRET` |
 | POST | `/api/admin/login` `{password}` (5 urinish / 15 daq / IP) · `/api/admin/logout` | — |
-| GET | `/api/admin/{me,stats,requests,vendors,applications,leads}` · `/api/admin/vendors/:id/days` | admin |
-| POST | `/api/admin/requests/:id` `{to}` · `/api/admin/vendors/:id` · `/api/admin/vendors/:id/days` · `/api/admin/applications/:id` · `/api/admin/leads/:id` | admin |
+| GET | `/api/admin/me` · `/api/admin/floreal` (+ `/:id/payments`, …) | admin |
 
 ---
 
 ## 8. Admin panel (`/admin`)
 
-- Kirish: bitta umumiy parol (`ADMIN_PASSWORD`), stateless HMAC cookie `dt_admin` (7 kun). Parol almashsa — hamma chiqib ketadi. Env boʻsh boʻlsa admin oʻchiq (404).
-- **Umumiy:** javob kutilayotganlar, bugun / 7 kun, tasdiqlanish ulushi, yangi arizalar, ochiq lidlar, faol studiyalar.
-- **Soʻrovlar:** filtr (Ochiq / Javob kutilmoqda / Zadatok kutilmoqda / Toʻlangan / Yopilgan / Hammasi), qidiruv; Tasdiqlash, Rad etish, Zadatok olindi, Bajarildi, Bekor qilish.
-- **Studiyalar:** yashirish/koʻrsatish, kunlik sigʻim (−/+), "Tekshirilgan" belgisi, 8 haftalik kunlarni yopish/ochish.
-- **Hamkor arizalari:** yangi → koʻrib chiqilmoqda → qabul / rad. **Lidlar:** "Bogʻlanildi".
-- Studiya tomoni hali yoʻq — **hozircha studiya oʻrniga admin tasdiqlaydi** (marketplace muzlatilgan, shuning uchun dolzarb emas).
+- Kirish: bitta umumiy parol (`ADMIN_PASSWORD`), stateless HMAC cookie `dt_admin` (7 kun). Parol almashsa — hamma chiqib ketadi. Env boʻsh boʻlsa admin oʻchiq.
+- Yagona boʻlim — **Floreal obuna** (`/admin/floreal`; `/admin` shu yerga yoʻnaltiradi). Marketplace boʻlimlari (Umumiy, Soʻrovlar, Studiyalar, Arizalar, Lidlar) 2026-12-03 da olib tashlandi.
 
 ---
 
@@ -185,8 +173,8 @@ pending/confirmed → cancelled (mijoz)
    ADMIN_PASSWORD=local-admin
    ```
 4. `npm run db:deploy` (migratsiya + seed) → `npm run dev` yoki `npm run build && PORT=3100 npm start`.
-5. Tekshirish: `npx tsc --noEmit`, `npx eslint src scripts tests`, `npm test`, server ishlab turganda `npm run test:api` (**server `MARKETPLACE=on` bilan** — aks holda marketplace API 404) va `npm run test:panel` (env 10-boʻlimdagi Xarajatlar bandida).
-6. **CI** (2026-12-03, `.github/workflows/ci.yml`): har PR va `main` push'da GitHub Actions — `checks` (typegen, tsc, eslint, unit) va `integration` (Postgres 16 service, migratsiya + seed, `next build`, `next start`, `test:api` + `test:panel`, `MARKETPLACE=on`). PR'ni faqat ikkala job yashil boʻlsa merge qilish; holati: `gh api repos/ibrohimabrolov/datelle-web/commits/<sha>/check-runs`.
+5. Tekshirish: `npx tsc --noEmit`, `npx eslint`, `npm test`, server ishlab turganda `npm run test:api` va `npm run test:panel` (server env — `BACKEND.md` → Tests).
+6. **CI** (2026-12-03, `.github/workflows/ci.yml`): har PR va `main` push'da GitHub Actions — `checks` (typegen, tsc, eslint, unit) va `integration` (Postgres 16 service, migratsiya, `next build`, `next start`, `test:api` + `test:panel`). PR'ni faqat ikkala job yashil boʻlsa merge qilish; holati: `gh api repos/ibrohimabrolov/datelle-web/commits/<sha>/check-runs`.
 6. Yangi ish → alohida branch'da, tekshirilgach `main`ga. **`main`ga push = jonli saytga chiqadi.** 2026-11-16 dan Ibrohim ruxsati bilan Claude PR'ni oʻzi merge qiladi (`gh api -X PUT …/pulls/N/merge`) — faqat testlar + axe yashil va Vercel preview `success` boʻlganda; merge'dan keyin production deploy va `/api/health` tekshiriladi. Neon Free: 10 branch limiti — merge qilingan PR'ning `preview/…` branch'ini oʻchirish kerak (Claude eslatadi).
 7. Jonli tekshiruv: `curl https://floreal-uz.vercel.app/api/health` → `{"db":"up"}`; deploy holati: `gh api repos/ibrohimabrolov/floreal-web/commits/<sha>/statuses`.
 8. Sxema oʻzgarsa: `schema.ts` → `npm run db:generate` → yangi `drizzle/*.sql` commit qilinadi; Vercel build uni avtomatik qoʻllaydi.
@@ -267,6 +255,7 @@ pending/confirmed → cancelled (mijoz)
 - **2026-11-29 (kech):** Support havolasi `@abrolovv` (PR #58). Telegram kanal **`@floreal_uzz`** — `BRAND.telegramUrl` (PR #60). Bot `/help` dagi «Savol boʻlsa — @floreal_uz» → `@${BRAND.supportUsername}` (kanalga savol yozib boʻlmaydi). Landing «Birinchi oy» tavsifi qisqardi: «Toʻlovsiz va majburiyatsiz.» / «Без оплаты и обязательств.» (PR #59). Landing'da kanal havolasi hali yoʻq.
 - **2026-12-03:** **Audit 1-bosqich — xavfsizlik** (`fix/audit-stage1`; audit hujjati: claude.ai artifact «Floreal — kod auditi»). (1) Marketplace API'lari (`auth/otp|verify|logout`, `requests*`, `leads`, `partners`, `vendors/search`, `vendors/:slug/calendar`, `availability`) `MARKETPLACE=on` boʻlmasa **404** — avval sahifalar yopiq, API ochiq edi (OTP yuborish, lead yozish mumkin edi); `/api/me` → `{user:null}` (sayt Nav'i 404 shovqinisiz). (2) `echoCode()` Production deploy'da (`VERCEL_ENV=production`) hech qachon kodni qaytarmaydi — `SMS_PROVIDER=demo` qolib ketsa ham. (3) Xavfsizlik header'lari (`next.config.ts`): `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, sahifalarda `CSP frame-ancestors 'self'` (clickjacking), `/panel*` da qoʻshimcha `web.telegram.org` / `*.telegram.org` (Mini App Telegram Web'da iframe'da ochiladi), `/api` ga CSP qoʻyilmaydi (fayl javobi oʻz CSP'sini beradi); `X-Powered-By` oʻchirildi. (4) `GET /api/telegram/status` endi `Authorization: Bearer <CRON_SECRET>` talab qiladi (Telegram'ga soʻrov yuborib webhook'ni qayta yozishi mumkin edi — ommaviy boʻlmasligi kerak). (5) Kunlik cron: `rate_limits` (>2 kun), `otp_codes` (>1 kun), muddati oʻtgan `sessions` tozalanadi (`src/server/housekeeping.ts`, bot sozlanmagan boʻlsa ham ishlaydi) + `sessions_expires_idx` (0011). (6) `Origin: null` endi 500 emas, 403 (`assertSameOrigin` va fayl yuklash). (7) `@vercel/functions` `attachDatabasePool(pool)` — Fluid compute'da instance uxlashidan oldin idle ulanishlar yopiladi. Panel funksiyalariga tegilmadi. Tekshiruv: tsc, eslint, unit 46, API 25 (`MARKETPLACE=on`), panel API 68 (marketplace oʻchiq holda), lokal production build, curl: header'lar `/`, `/ru`, `/panel`, `/panel/kirish`, `/admin`, `/maxfiylik`, `/api/me`; marketplace API 404; status 401. **Keyingi bosqichlar** auditda (2-bosqich: ishonchlilik/tezlik; 4-bosqich marketplace kodini toʻliq oʻchirish yoki saqlash — Ibrohim qarori kutilmoqda).
 - **2026-12-03:** **CI** (audit 4-band): GitHub Actions `ci.yml` — `checks` + `integration` (9-boʻlim, 6-band). Lokal simulyatsiya: toza bazada prod build + `next start` → API 25, panel 68 yashil. Branch protection (`main`ga faqat CI yashil boʻlsa merge) — GitHub Settings'da Ibrohim yoqadi.
+- **2026-12-03:** **Marketplace olib tashlandi** (audit 12, 15-band; Ibrohim: «davom et» — tavsiya qabul qilindi). Arxiv: branch `archive/marketplace-v1` (= `01584dc`; tag push session proxy'da 403 berdi, shuning uchun branch). Oʻchirildi: `(site)` sahifalari (maxfiylikdan tashqari), `api/{auth,me,requests,leads,partners,vendors,availability}`, `api/admin/{stats,requests,vendors,applications,leads}`, admin Umumiy/Soʻrovlar/Studiyalar/Arizalar/Lidlar, `components/{home,catalog,vendor,account,auth,partner}`, ishlatilmaydigan `ui/*`, `server/{auth,catalog,requests,seed,sms}.ts`, `data/*`, `assets/img`, `lib/{catalogClient,workhours}.ts`, `MARKETPLACE` flag, `marketRoute`. `predeploy` endi faqat migratsiya (seed yoʻq). Eski URL'lar → `/` (307), `/admin` → `/admin/floreal`. `/maxfiylik` va 404 — yangi oddiy chrome (`SiteChrome`: logo + pastki qator). **Maxfiylik matni** marketplace davridan (Payme/Click, «Oʻzbekistondagi serverlar» — notoʻgʻri) haqiqiy holatga yangilandi: Telegram kirish, studiya kiritadigan maʼlumotlar, Clarity, kim koʻradi, oʻchirish soʻrovi → @abrolovv; hali «loyiha», yurist tasdiqlashi kerak. Root metadata (zadatok/bron) → CRM tavsifi; `package.json` nomi `floreal-web`; README, BACKEND.md, .env.example qayta yozildi. Jadvallar bazada qoldi. Testlar: `api.test.ts` qayta yozildi (9: health, header'lar, oʻchirilgan route'lar 404/307, maxfiylik, 404, status 401, admin kirish), panel 67 (marketplace sessiya testi olib tashlandi), unit 42. Tekshiruv: tsc, eslint, toza bazada prod build + `next start`, skrinshot (maxfiylik, 404, admin).
 - **v1.1 kandidatlari:** jamoani tadbirlarga taqsimlash, rekvizit hisobi, xarajatlar — demolar tartibni hal qiladi.
 
 ---
@@ -279,7 +268,7 @@ pending/confirmed → cancelled (mijoz)
 4. **Maʼlumotlar joylashuvi** — birinchi founding partner real mijoz maʼlumotini kiritishidan **oldin** bazani Oʻzbekistondagi provayderga koʻchirish.
 5. **Floreal v1 jonli** (PR #8 merge, 2026-11-15). Keyingi: Ibrohim @floreal_uz_bot → `/start` → studiya + 1 buyurtma bilan jonli sinov; Vercel Hobby tijoriy foydalanishga ruxsat bermaydi — birinchi pullik studiyadan oldin Pro'ga oʻtish; real mijoz maʼlumotidan oldin bazani Oʻzbekistonga koʻchirish (4-band).
 6. **Domen va brend akkauntlari** — `floreal.uz` (Login Widget, sotuv va SEO uchun barqaror domen), Instagram `@floreal.uz`, Telegram `@floreal_uz`; IMA'da 9/42-klass tekshiruvi. **Yangi bot:** BotFather `/newbot` → `@floreal_uz_bot` → token + username Vercel env'ga (`TELEGRAM_BOT_TOKEN`, `NEXT_PUBLIC_TELEGRAM_BOT_USERNAME`) → `/setdomain` floreal-uz.vercel.app → `/setuserpic` → Redeploy (webhook o'zi qayta ulanadi) → eski `@datelle_bot` `/deletebot`. **Vercel:** loyiha nomi `floreal-web`, domen `floreal-uz.vercel.app` (eski `datelle-web.vercel.app` → redirect). **GitHub:** repo `datelle-web` → `floreal-web` (Settings → Rename; proxy orqali Claude qila olmaydi).
-7. Marketplace boʻyicha (muzlatilgan): zadatok matnlari, SMS (Eskiz), Payme/Click, foto yuklash, shaxsiy admin akkauntlari, Home illyustratsiyalari, Vercel Hobby → Pro — faqat marketplace'ga qaytilsa.
+7. Marketplace olib tashlandi (2026-12-03, `archive/marketplace-v1`). Qolgan: uning jadvallarini bazadan oʻchirish (zaxiradan keyin, alohida migratsiya). Audit ochiq bandlari: maxfiylik matnini yurist tasdiqlashi (3), admin kirishi (7), rasmlar Blob/S3 (8), cron boʻlish (9), obuna qarori (11), takroriy kod (13), eski CSS (17), RU `lang` (18), changelog ajratish (19).
 
 ---
 

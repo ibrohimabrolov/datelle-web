@@ -10,11 +10,6 @@ import { Button } from "@/components/ui/Button";
 
 const NAV = [
   { href: "/admin/floreal", label: "Floreal obuna" },
-  { href: "/admin", label: "Umumiy" },
-  { href: "/admin/sorovlar", label: "Soʻrovlar" },
-  { href: "/admin/studiyalar", label: "Studiyalar" },
-  { href: "/admin/arizalar", label: "Hamkor arizalari" },
-  { href: "/admin/lidlar", label: "Lidlar" },
 ];
 
 export function AdminShell({ children }: { children: ReactNode }) {
@@ -26,12 +21,12 @@ export function AdminShell({ children }: { children: ReactNode }) {
   if (me.error?.status === 401) return <Login onDone={me.reload} />;
   if (me.error) return <Centered title="Server bilan aloqa yoʻq">{me.error.message}</Centered>;
 
-  const active = (href: string) => (href === "/admin" ? pathname === href : pathname.startsWith(href));
+  const active = (href: string) => pathname.startsWith(href);
   return (
     <div className="min-h-dvh bg-bg-primary lg:grid lg:grid-cols-[240px_1fr]">
       <aside className="sticky top-0 z-10 border-b border-line bg-surface lg:h-dvh lg:border-r lg:border-b-0">
         <div className="flex h-14 items-center justify-between gap-3 px-4 lg:h-16 lg:px-5">
-          <Link href="/admin" className="flex items-center gap-2.5">
+          <Link href="/admin/floreal" className="flex items-center gap-2.5">
             <LogoMark size={28} />
             <span className="t-body-sb text-ink">Floreal Admin</span>
           </Link>

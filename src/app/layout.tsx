@@ -13,10 +13,10 @@ const inter = Inter({
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
   title: {
-    default: `${BRAND.name} — Toshkentda dekor va floristlarni sana boʻyicha bron qiling`,
+    default: `${BRAND.name} — dekor studiyalari va floristlar uchun CRM`,
     template: `%s · ${BRAND.name}`,
   },
-  description: "Siz tanlagan kunda boʻsh boʻlgan tekshirilgan dekor studiyalari va floristlar. Ochiq narx, himoyalangan zadatok.",
+  description: "Dekor studiyalari va floristlar uchun CRM: bron kalendari, buyurtmalar, avans va qoldiq, jamoa. Telegram'da ishlaydi.",
   applicationName: BRAND.name,
   openGraph: { type: "website", siteName: BRAND.name, locale: "uz_UZ" },
   twitter: { card: "summary_large_image" },

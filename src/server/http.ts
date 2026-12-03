@@ -65,13 +65,3 @@ export function route<C = unknown>(fn: Handler<C>): Handler<C> {
     }
   };
 }
-
-/* The client marketplace is frozen (next.config MARKETPLACE): its pages redirect home, and its
-   APIs answer 404 unless MARKETPLACE=on, so nobody can send OTPs or write leads/requests behind the UI. */
-export const marketplaceOn = () => process.env.MARKETPLACE === "on";
-export function marketRoute<C = unknown>(fn: Handler<C>): Handler<C> {
-  return route<C>(async (req, ctx) => {
-    if (!marketplaceOn()) throw new HttpError(404, "not_found", "Topilmadi");
-    return fn(req, ctx);
-  });
-}

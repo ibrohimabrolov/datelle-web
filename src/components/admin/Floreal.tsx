@@ -3,7 +3,9 @@
 import { useMemo, useState } from "react";
 import { useApi, useToday } from "@/lib/api";
 import { addDays, dayShort } from "@/lib/dates";
-import { fmtSum } from "@/data/catalog";
+import { docMoney } from "@/lib/studio/clientDocs";
+
+const fmtSum = (n: number) => docMoney(n, "uz");
 import { nextPeriod, SUB_METHODS, type SubMethod, type Subscription } from "@/lib/studio/subscription";
 import { PRICE_MONTH_UZS, PRICE_YEAR_UZS } from "@/components/studio/plan";
 import { Badge, Card, Empty, ErrorNote, PageHead, Rows, SmallButton, Tabs, useMutation, type Tone } from "./kit";
