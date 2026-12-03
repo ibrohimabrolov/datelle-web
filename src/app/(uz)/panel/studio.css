@@ -1686,3 +1686,22 @@ img.ds-avatar[data-logo] { object-fit: contain; background: var(--ds-bg-elevated
 .ds-jj-tg:has(> .ds-row-actions) { flex-wrap: wrap; }
 .ds-jj-tg:has(> .ds-row-actions) .ds-jj-tg-text { flex-basis: calc(100% - 48px); }
 .ds-jj-tg > .ds-row-actions { margin-left: 48px; }
+
+/* ── Smeta (Figma v1.1 · A1): Concept/LineItem rows, Jami card ── */
+.ds-line { display: flex; align-items: center; gap: var(--ds-space-12); width: 100%; min-height: 60px; padding: var(--ds-space-8) 0; text-align: left; box-shadow: inset 0 -1px 0 var(--ds-border-subtle); }
+.ds-line > span { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.ds-line > b { font: var(--ds-type-body-strong); font-variant-numeric: tabular-nums; white-space: nowrap; }
+@media (hover: hover) { .ds-line:hover > span > :first-child { color: var(--ds-text-brand); } }
+.ds-sumcard { display: flex; flex-direction: column; gap: var(--ds-space-12); padding: var(--ds-space-20); border-radius: var(--ds-radius-xl); background: var(--ds-bg-surface); }
+.ds-sumcard > div { display: flex; align-items: center; justify-content: space-between; gap: var(--ds-space-12); }
+.ds-sumcard-link { font: var(--ds-type-body-medium); font-variant-numeric: tabular-nums; color: var(--ds-text-brand); border-radius: var(--ds-radius-sm); }
+.ds-sumcard-link:hover { text-decoration: underline; }
+.ds-sumline { display: flex; align-items: center; justify-content: space-between; gap: var(--ds-space-12); padding: var(--ds-space-12) var(--ds-space-16); border-radius: var(--ds-radius-md); background: var(--ds-bg-surface); font: var(--ds-type-label-strong); color: var(--ds-text-secondary); }
+.ds-sumline b { font: var(--ds-type-number-money); font-variant-numeric: tabular-nums; color: var(--ds-text-primary); }
+[data-accepted].ds-body-strong { color: var(--ds-text-brand); }
+@media (min-width: 1024px) { .ds-modal-foot > .ds-foot-start { margin-right: auto; } }
+/* inner layers with ⋯ (Smeta) on the sheet: actions stay right; "Buyurtmaga qaytish" below is the back */
+@media (max-width: 1023.98px) {
+  .ds-panelhead[data-actions][data-back] { justify-content: flex-end; }
+  .ds-panelhead[data-actions][data-back] > .ds-iconbtn[aria-label="Orqaga"] { display: none; }
+}

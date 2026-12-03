@@ -12,6 +12,9 @@ import { botToken } from "../telegram/config";
 import { audit, type StudioCtx } from "./auth";
 import { closeDraftCard, consumeDraft } from "./drafts";
 import { UUID_RE } from "@/server/ids";
+import { SITE_URL } from "@/config/site";
+import { offerPath } from "@/lib/studio/offer";
+import type { DocLang } from "@/lib/studio/clientDocs";
 
 /* Floreal — orders & payments (Tech §2, §5).
    Money is integer soʻm. Balance is always computed from live payments; payments are never physically deleted. */
@@ -36,6 +39,8 @@ const orderFields = {
   guests: z.number().int().min(1, "Kamida 1").max(5000, "Juda koʻp").nullable().optional(),
   total: money("Summa"),
   notes: z.string().trim().max(500, "Koʻpi bilan 500 ta belgi").optional().transform((v) => v || null),
+  /* avans the studio asks for in the client offer; null = not set */
+  deposit: money("Avans").nullable().optional(),
 };
 
 export const createSchema = z
@@ -47,6 +52,7 @@ export const createSchema = z
     draftId: z.string().regex(/^[A-Za-z0-9_-]{16}$/).optional(), // Forward → buyurtma
   })
   .refine((o) => !o.advance || o.advance.amount <= o.total, { message: "Avans summadan oshmasin", path: ["advance", "amount"] })
+  .refine((o) => o.deposit == null || o.deposit <= o.total, { message: "Avans summadan oshmasin", path: ["deposit"] })
   .refine((o) => dateInWindow(o.eventDate), { message: "Sana 2 yil oraligʻida boʻlsin", path: ["eventDate"] });
 
 export const patchSchema = z
@@ -246,13 +252,41 @@ export async function getOrder(ctx: StudioCtx, id: string) {
     .where(and(eq(schema.orderPayments.orderId, id), isNull(schema.orderPayments.deletedAt)))
     .orderBy(asc(schema.orderPayments.paidOn), asc(schema.orderPayments.createdAt));
   const paid = payments.reduce((s, p) => s + p.amount, 0);
+  const [items, offer, reminder] = await Promise.all([
+    db
+      .select({ id: schema.orderItems.id, title: schema.orderItems.title, detail: schema.orderItems.detail, qty: schema.orderItems.qty, unitPrice: schema.orderItems.unitPrice })
+      .from(schema.orderItems)
+      .where(eq(schema.orderItems.orderId, id))
+      .orderBy(asc(schema.orderItems.position), asc(schema.orderItems.createdAt)),
+    liveLink(id, "offer"),
+    lastReminder(ctx, id),
+  ]);
   return {
     id: o.id, code: o.code, date: o.eventDate, eventType: o.eventType, venue: o.venue, guests: o.guests,
-    client: o.clientName, phone: o.clientPhone, total: o.total, notes: o.notes, status: o.status,
+    client: o.clientName, phone: o.clientPhone, total: o.total, deposit: o.deposit, notes: o.notes, status: o.status,
     createdAt: o.createdAt, paid, balance: o.total - paid,
     payments: payments.map((p) => ({ ...p, by: p.by ?? null })),
-    lastReminder: await lastReminder(ctx, id),
+    items,
+    offer: offer && {
+      url: `${SITE_URL}${offerPath(offer.lang as DocLang, offer.token)}`,
+      lang: offer.lang as DocLang,
+      createdAt: offer.createdAt.toISOString(),
+      views: offer.viewCount,
+      firstViewedAt: offer.firstViewedAt?.toISOString() ?? null,
+      lastViewedAt: offer.lastViewedAt?.toISOString() ?? null,
+      acceptedAt: offer.acceptedAt?.toISOString() ?? null,
+    },
+    lastReminder: reminder,
   };
+}
+
+/* The live (not revoked) public link of a kind for an order */
+export async function liveLink(orderId: string, kind: "offer" | "crew") {
+  const [l] = await db
+    .select()
+    .from(schema.orderLinks)
+    .where(and(eq(schema.orderLinks.orderId, orderId), eq(schema.orderLinks.kind, kind), isNull(schema.orderLinks.revokedAt)));
+  return l ?? null;
 }
 
 /* Latest balance reminder (studio_events action "remind") — shown under the balance card */
@@ -277,7 +311,7 @@ export async function lastReminder(ctx: StudioCtx, orderId: string): Promise<{ a
 /* ── edit ── */
 export async function patchOrder(ctx: StudioCtx, id: string, input: z.infer<typeof patchSchema>) {
   const before = await getOrder(ctx, id);
-  const map = { clientName: "client", clientPhone: "phone", eventDate: "date", eventType: "eventType", venue: "venue", guests: "guests", total: "total", notes: "notes" } as const;
+  const map = { clientName: "client", clientPhone: "phone", eventDate: "date", eventType: "eventType", venue: "venue", guests: "guests", total: "total", deposit: "deposit", notes: "notes" } as const;
   const changed: Record<string, [unknown, unknown]> = {};
   for (const [k, v] of Object.entries(input) as [keyof typeof map, unknown][]) {
     if (v === undefined) continue;
@@ -285,6 +319,13 @@ export async function patchOrder(ctx: StudioCtx, id: string, input: z.infer<type
     if ((old ?? null) !== (v ?? null)) changed[k] = [old ?? null, v ?? null];
   }
   if (!Object.keys(changed).length) return { order: before, warnings: [] as string[] };
+  // while the smeta has lines, the sum is theirs — editing it by hand would make the two disagree
+  if (changed.total && before.items.length)
+    throw new HttpError(422, "validation", "Summa smeta qatorlaridan hisoblanadi", { fields: { total: "Summa smetadan hisoblanadi — qatorlarni oʻzgartiring" } });
+  const total = (input.total ?? before.total) as number;
+  const deposit = input.deposit !== undefined ? input.deposit : before.deposit;
+  if (deposit != null && deposit > total && (changed.deposit || changed.total))
+    throw new HttpError(422, "validation", "Avans summadan oshmasin", { fields: { deposit: "Avans summadan oshmasin" } });
 
   const warnings = changed.eventDate && before.status === "active" ? await dayWarnings(ctx.studio.id, ctx.studio.dailyCapacity, input.eventDate!, id) : [];
   await db.transaction(async (tx) => {

@@ -2,25 +2,25 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { api, ApiError } from "@/lib/api";
-import { MONTHS, todayISO, WD_FULL, weekdayIdx } from "@/lib/dates";
+import { MONTHS, todayISO } from "@/lib/dates";
 import { eventLabel } from "@/lib/studio/calendar";
-import { groupThousands, isOverdue, methodLabel, PAYMENT_METHODS, STATUS_LABEL, type OrderStatus } from "@/lib/studio/orders";
+import { groupThousands, isOverdue, methodLabel, PAYMENT_METHODS, type OrderStatus } from "@/lib/studio/orders";
 import { Button } from "./Button";
-import { reminderLine, RemindDialog, SmetaDialog } from "./ClientDocs";
+import { reminderLine, RemindDialog } from "./ClientDocs";
 import { dataChanged, useDataVersion, type OrderFull } from "./data";
 import { DateInput, Field, MoneyInput } from "./Fields";
 import { StudioIcon } from "./icons";
 import { ConfirmDialog, Menu, Modal } from "./Modal";
 import { OrderForm } from "./OrderForm";
+import { OrderHead } from "./OrderHead";
 import { Overlay } from "./Overlay";
+import { SmetaLayer } from "./Smeta";
 import { useStudio } from "./PanelProvider";
 import type { ToastMsg } from "./Toast";
-import { cap1 } from "@/lib/text";
 
 type Ev = { id: string; entity: string; action: string; diff: Record<string, unknown> | null; at: string; actor: string | null };
 
 const dayLabel = (iso: string) => `${Number(iso.slice(8, 10))}-${MONTHS[Number(iso.slice(5, 7)) - 1]}`;
-const whenLabel = (iso: string) => `${cap1(MONTHS[Number(iso.slice(5, 7)) - 1])}, ${WD_FULL[weekdayIdx(iso)]}`;
 
 /* Figma S5 · Buyurtma (panel 480 / mobile page): date + status, client + call/Telegram, balance card,
    payments, ⋯ (Tahrirlash · Bajarildi · Bekor qilish · Tarix), sticky "Toʻlov qoʻshish". */
@@ -107,6 +107,7 @@ export function OrderDetail({ id, onClose, toast }: { id: string; onClose(): voi
   ];
 
   if (layer === "history") return <History order={order} onBack={() => setLayer(null)} onClose={onClose} />;
+  if (layer === "smeta") return <SmetaLayer order={order} onOrder={setOrder} onBack={() => setLayer(null)} onClose={onClose} toast={toast} />;
 
   return (
     <Overlay title="Buyurtma" onClose={onClose} actions={<Menu label="Amallar" items={menu} />}>
@@ -152,7 +153,7 @@ export function OrderDetail({ id, onClose, toast }: { id: string; onClose(): voi
       {order.status !== "cancelled" && (
         <div className={order.balance > 0 ? "ds-two" : undefined}>
           <Button variant="secondary" block icon={<StudioIcon name="receipt" />} onClick={() => setLayer("smeta")}>
-            Smeta
+            {order.items.length ? `Smeta · ${order.items.length}` : "Smeta"}
           </Button>
           {order.balance > 0 && (
             <Button variant="secondary" block icon={<StudioIcon name="wallet" variant="Filled" />} onClick={() => setLayer("remind")}>
@@ -219,16 +220,6 @@ export function OrderDetail({ id, onClose, toast }: { id: string; onClose(): voi
               text: r.warnings.includes("overpaid") ? "Toʻlov qoʻshildi · ortiqcha toʻlov" : r.order.balance === 0 ? "Toʻlov qoʻshildi · toʻliq toʻlandi" : "Toʻlov qoʻshildi",
               action: { label: "Bekor qilish", run: () => void api(`/api/panel/payments/${paymentId}`, { method: "DELETE", body: {} }).then(dataChanged) },
             });
-          }}
-        />
-      )}
-      {layer === "smeta" && (
-        <SmetaDialog
-          order={order}
-          onClose={() => setLayer(null)}
-          onSent={(text) => {
-            setLayer(null);
-            toast({ id: Date.now(), text });
           }}
         />
       )}
@@ -360,24 +351,6 @@ function PaymentDialog({ order, onClose, onSaved }: { order: OrderFull; onClose(
   );
 }
 
-function OrderHead({ order }: { order: OrderFull }) {
-  return (
-    <div className="ds-dayhead">
-      <b>{Number(order.date.slice(8, 10))}</b>
-      <div>
-        <span className="ds-h3">{whenLabel(order.date)}</span>
-        <span className="ds-label ds-secondary">
-          {eventLabel(order.eventType)}
-          {order.guests ? ` · ${order.guests} mehmon` : ""}
-        </span>
-      </div>
-      <span className="ds-status" data-status={order.status}>
-        {STATUS_LABEL[order.status]}
-      </span>
-    </div>
-  );
-}
-
 /* Figma S5 · Tarix (panel): PanelHeader with Back, the order's day head, events grouped by day (newest first):
    avatar · "<b>Sardor</b> toʻlov qoʻshdi" · detail · time */
 const tashkent = (at: string) => new Date(new Date(at).getTime() + 5 * 3_600_000).toISOString(); // shift to UTC+5, read as UTC
@@ -415,11 +388,12 @@ function History({ order, onBack, onClose }: { order: OrderFull; onBack(): void;
               <h3 className="ds-caps ds-tertiary">{dayLabel(g.day)}</h3>
               {g.items.map((e) => {
                 const { verb, detail } = describe(e);
-                const who = e.actor?.trim().split(/\s+/)[0] || "Tizim";
+                const system = e.action === "offer" && e.diff?.op === "accept" ? "Mijoz" : "Tizim"; // the client acts through the offer link
+                const who = e.actor?.trim().split(/\s+/)[0] || system;
                 return (
                   <div className="ds-hrow" key={e.id}>
                     <span className="ds-avatar" aria-hidden>
-                      {initials(e.actor ?? "Tizim")}
+                      {initials(e.actor ?? system)}
                     </span>
                     <div>
                       <p>
@@ -447,14 +421,14 @@ const initials = (name: string) =>
     .map((w) => w[0]?.toUpperCase() ?? "")
     .join("");
 
-const FIELD: Record<string, string> = { clientName: "ismni", clientPhone: "telefonni", eventDate: "sanani", eventType: "tadbir turini", venue: "joyni", guests: "mehmonlar sonini", total: "summani", notes: "izohni" };
+const FIELD: Record<string, string> = { clientName: "ismni", clientPhone: "telefonni", eventDate: "sanani", eventType: "tadbir turini", venue: "joyni", guests: "mehmonlar sonini", total: "summani", deposit: "avansni", notes: "izohni" };
 const som = (n: unknown) => `${groupThousands(Number(n ?? 0))} soʻm`;
 const fieldValue = (k: string, v: unknown) =>
   v == null || v === ""
     ? "—"
     : k === "eventDate"
       ? dayLabel(String(v))
-      : k === "total"
+      : k === "total" || k === "deposit"
         ? som(v)
         : k === "eventType"
           ? eventLabel(String(v))
@@ -473,6 +447,17 @@ function describe(e: Ev): { verb: string; detail?: string } {
     return { verb: "buyurtma yaratdi", detail: parts.filter(Boolean).join(" · ") || undefined };
   }
   if (e.action === "remind") return { verb: "qoldiqni eslatdi", detail: `${som(d.balance)} · ${d.channel === "sms" ? "SMS" : d.channel === "copy" ? "nusxa" : "Telegram"}` };
+  if (e.action === "items") {
+    const t = d.total as [number, number] | undefined;
+    const verb = d.op === "add" ? "smetaga qoʻshdi" : d.op === "delete" ? "smetadan oʻchirdi" : "smetani tahrirladi";
+    return { verb, detail: [String(d.title ?? ""), t ? `jami ${som(t[0])} → ${som(t[1])}` : null].filter(Boolean).join(" · ") };
+  }
+  if (e.action === "offer")
+    return d.op === "accept"
+      ? { verb: "taklifni qabul qildi", detail: d.deposit ? `avans ${som(d.deposit)}` : undefined }
+      : d.op === "revoke"
+        ? { verb: "taklif havolasini oʻchirdi" }
+        : { verb: "taklif havolasini yaratdi", detail: d.lang === "ru" ? "ruscha" : "oʻzbekcha" };
   if (e.action === "smeta") return { verb: "smeta yubordi", detail: d.lang === "ru" ? "ruscha" : "oʻzbekcha" };
   if (e.action === "status")
     return { verb: d.to === "done" ? "bajarildi deb belgiladi" : d.to === "cancelled" ? "buyurtmani bekor qildi" : d.from === "cancelled" ? "buyurtmani tikladi" : "faolga qaytardi" };

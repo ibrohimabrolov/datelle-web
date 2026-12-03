@@ -17,8 +17,15 @@ export type OrderList = { view: OrderView; page: number; pageSize: number; month
 export type Payment = { id: string; amount: number; method: string; paidOn: string; note: string | null; createdAt: string; by: string | null };
 export type OrderFull = {
   id: string; code: string; date: string; eventType: string; venue: string | null; guests: number | null; client: string; phone: string;
-  total: number; notes: string | null; status: OrderStatus; createdAt: string; paid: number; balance: number; payments: Payment[];
+  total: number; deposit: number | null; notes: string | null; status: OrderStatus; createdAt: string; paid: number; balance: number; payments: Payment[];
+  items: OrderItem[];
+  offer: OfferLink | null;
   lastReminder?: { at: string; channel: string; by: string | null } | null;
+};
+export type OrderItem = { id: string; title: string; detail: string | null; qty: number; unitPrice: number };
+export type OfferLink = {
+  url: string; lang: "uz" | "ru"; createdAt: string; views: number;
+  firstViewedAt: string | null; lastViewedAt: string | null; acceptedAt: string | null;
 };
 
 /* ── change bus: "orders changed" → calendar months + lists + dashboards refetch ── */

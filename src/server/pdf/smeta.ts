@@ -23,6 +23,7 @@ export type SmetaData = {
   venue?: string | null;
   guests?: number | null;
   notes?: string | null;
+  items?: { title: string; detail: string | null; qty: number; unitPrice: number }[]; // smeta lines; none → one "decor" line
   total: number;
   paid: number;
   payments: { paidOn: string; method: string; amount: number }[];
@@ -87,7 +88,7 @@ export async function renderSmeta(d: SmetaData, lang: DocLang): Promise<Uint8Arr
   pdf.setAuthor(d.studio);
   pdf.setCreator("Floreal");
   pdf.setLanguage(lang === "ru" ? "ru-RU" : "uz-Latn");
-  const page = pdf.addPage([W, H]);
+  let page = pdf.addPage([W, H]); // a long smeta continues on the next page
 
   const text = (p: PDFPage, s: string, x: number, y: number, size: number, font = reg, color = C.text) => p.drawText(s, { x, y, size, font, color });
   const right = (s: string, xr: number, y: number, size: number, font = reg, color = C.text) => text(page, s, xr - font.widthOfTextAtSize(s, size), y, size, font, color);
@@ -148,12 +149,44 @@ export async function renderSmeta(d: SmetaData, lang: DocLang): Promise<Uint8Arr
 
   /* ── service table ── */
   const head = 28;
-  page.drawRectangle({ x: M, y: y - head, width: W - 2 * M, height: head, color: C.surface });
-  text(page, t.service, M + 16, y - 18, 9, semi, C.secondary);
-  right(t.amount, W - M - 16, y - 18, 9, semi, C.secondary);
-  y -= head + 22;
-  text(page, t.decor(docEvent(d.eventType, lang)), M + 16, y, 11.5, semi);
-  right(docMoney(d.total, lang), W - M - 16, y, 11.5, semi);
+  const tableHead = () => {
+    page.drawRectangle({ x: M, y: y - head, width: W - 2 * M, height: head, color: C.surface });
+    text(page, t.service, M + 16, y - 18, 9, semi, C.secondary);
+    right(t.amount, W - M - 16, y - 18, 9, semi, C.secondary);
+    y -= head + 22;
+  };
+  const newPage = () => {
+    page = pdf.addPage([W, H]);
+    y = H - M - 20;
+    right(`№ ${d.code}`, W - M, y, 10, semi, C.tertiary);
+    y -= 24;
+  };
+  tableHead();
+  if (d.items?.length) {
+    const qtyX = W - M - 140; // "25 × 180 000" column, right-aligned
+    for (const it of d.items) {
+      const title = wrap(it.title, semi, 11, qtyX - M - 16 - 100, 2);
+      const sub = it.detail ? wrap(it.detail, reg, 9.5, qtyX - M - 16 - 100, 1) : [];
+      const h = title.length * 15 + sub.length * 13 + 12;
+      if (y - h < M + 48) {
+        newPage();
+        tableHead();
+      }
+      title.forEach((l, i) => text(page, l, M + 16, y - i * 15, 11, semi));
+      sub.forEach((l, i) => text(page, l, M + 16, y - title.length * 15 - i * 13 + 2, 9.5, reg, C.secondary));
+      right(`${it.qty} × ${docMoney(it.unitPrice, lang).replace(/\u00a0\S+$/, "")}`, qtyX, y, 10, reg, C.secondary);
+      right(docMoney(it.qty * it.unitPrice, lang), W - M - 16, y, 11, semi);
+      y -= h;
+      page.drawLine({ start: { x: M + 16, y: y + 6 }, end: { x: W - M - 16, y: y + 6 }, thickness: 0.5, color: C.border });
+      y -= 8;
+    }
+    y += 8;
+  } else {
+    text(page, t.decor(docEvent(d.eventType, lang)), M + 16, y, 11.5, semi);
+    right(docMoney(d.total, lang), W - M - 16, y, 11.5, semi);
+  }
+  // payments + totals + footer need about this much room
+  if (y - (d.payments.length ? 60 + 20 * Math.min(8, d.payments.length) : 0) - 180 < M + 40) newPage();
   if (d.notes?.trim()) {
     const notes = wrap(d.notes.trim(), reg, 9.5, W - 2 * M - 32 - 160, 6);
     notes.forEach((l, i) => text(page, l, M + 16, y - 18 - i * 14, 9.5, reg, C.secondary));
