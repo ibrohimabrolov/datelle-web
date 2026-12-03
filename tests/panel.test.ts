@@ -1693,6 +1693,8 @@ describe("2-bosqich", () => {
     const sent = calls.filter((c) => c.method === "sendMessage" && c.body.chat_id === crewTg);
     assert.equal(sent.length, 1); // only the linked one
     assert.match(String(sent[0].body.text), /Montaj/);
+    // the order's crew sheet rides along (made on first use)
+    assert.match(JSON.stringify(sent[0].body.reply_markup), /Varaqni ochish.*\/ekipaj\/[A-Za-z0-9_-]{22}/);
     const taskId = t.json.task.id;
     const statusOf = async (sid: string) => (await owner.req(`/api/panel/schedule/tasks/${taskId}`)).json.task.staff.find((x: { id: string }) => x.id === sid).status;
     assert.equal(await statusOf(st.id), "sent");
@@ -1907,5 +1909,114 @@ describe("smeta lines & client offer", () => {
     assert.equal(buf.subarray(0, 5).toString(), "%PDF-");
     const { PDFDocument } = await import("pdf-lib");
     assert.ok((await PDFDocument.load(buf)).getPageCount() >= 2, "expected 2+ pages");
+  });
+});
+
+/* v1.1 · Tadbir kuni varagʻi (crew day-of sheet). Server env: TELEGRAM_API_BASE=http://127.0.0.1:3199. */
+describe("crew day-of sheet", () => {
+  const owner = new Client();
+  const stranger = new Client();
+  const ownerTg = tgId();
+  let orderId = "";
+  let token = "";
+  const calls: { method: string; body: Record<string, unknown> }[] = [];
+  let mock: import("node:http").Server;
+  const today = new Date(Date.now() + 5 * 3600e3).toISOString().slice(0, 10);
+  const plus = (n: number) => new Date(Date.parse(`${today}T00:00:00Z`) + n * 86_400e3).toISOString().slice(0, 10);
+  const page = async (t: string) => (await fetch(`${BASE}/ekipaj/${t}`)).text();
+  const pub = (path: string, body: unknown, origin: string | null = BASE) =>
+    fetch(BASE + path, { method: "POST", headers: { "content-type": "application/json", ...(origin ? { origin } : {}) }, body: JSON.stringify(body) });
+
+  before(async () => {
+    const http = await import("node:http");
+    mock = http.createServer((req, res) => {
+      const chunks: Buffer[] = [];
+      req.on("data", (c) => chunks.push(c));
+      req.on("end", () => {
+        const raw = Buffer.concat(chunks).toString();
+        calls.push({ method: req.url!.split("/").pop()!, body: raw.startsWith("{") ? JSON.parse(raw) : {} });
+        res.setHeader("content-type", "application/json");
+        res.end(JSON.stringify({ ok: true, result: { message_id: 1 } }));
+      });
+    });
+    await new Promise<void>((r) => mock.listen(3199, "127.0.0.1", r));
+    await pool.query("delete from rate_limits where key like 'crew:%'");
+    await owner.devLogin(ownerTg, "Owner");
+    await owner.req("/api/panel/onboarding", { body: { name: "Varaq Decor", category: "dekor", dailyCapacity: 3 } });
+    await stranger.devLogin(tgId(), "Stranger");
+    await stranger.req("/api/panel/onboarding", { body: { name: "Else", category: "dekor", dailyCapacity: 3 } });
+    const o = await owner.req("/api/panel/orders", {
+      body: { clientName: "Dilnoza Rahimova", clientPhone: "+998901234567", eventDate: plus(1), eventType: "toy", venue: "Navroʻz toʻyxonasi", guests: 250, total: 1_000_000, notes: "Qizil gul yoʻq" },
+    });
+    orderId = o.json.order.id;
+    await owner.req(`/api/panel/orders/${orderId}/items`, { body: { title: "Stol kompozitsiyasi", qty: 25, unitPrice: 180_000 } });
+    const vase = (await owner.req("/api/panel/props", { body: { name: "Shisha vaza 40 sm", category: "vazalar", total: 60 } })).json.prop;
+    await owner.req(`/api/panel/props/${vase.id}/book`, { body: { orderId, qty: 25 } });
+    const s1 = (await owner.req("/api/panel/schedule/staff", { body: { name: "Dilshod Rahimov", role: "Bosh dekorator", phone: "+998 90 412 33 21" } })).json.staff;
+    await owner.req("/api/panel/schedule/tasks", { body: { orderId, kind: "montaj", day: plus(1), startsAt: "14:00", staffIds: [s1.id] } });
+    await owner.req("/api/panel/schedule/tasks", { body: { orderId, kind: "demontaj", day: plus(2), startsAt: "00:30", place: "Ombor", staffIds: [s1.id] } });
+  });
+  after(() => new Promise<void>((r) => mock.close(() => r())));
+
+  test("panel: one reusable link; strangers 404; cancelled orders get none", async () => {
+    const a = await owner.req(`/api/panel/orders/${orderId}/crew`, { body: {} });
+    assert.equal(a.status, 200, JSON.stringify(a.json));
+    assert.match(a.json.order.crew.url, /\/ekipaj\/[A-Za-z0-9_-]{22}$/);
+    token = a.json.order.crew.url.split("/").pop();
+    assert.equal((await owner.req(`/api/panel/orders/${orderId}/crew`, { body: {} })).json.order.crew.url, a.json.order.crew.url);
+    assert.equal((await stranger.req(`/api/panel/orders/${orderId}/crew`, { body: {} })).status, 404);
+    const c = await owner.req("/api/panel/orders", { body: { clientName: "Bekor", clientPhone: "+998901112244", eventDate: plus(5), eventType: "toy", total: 1 } });
+    await owner.req(`/api/panel/orders/${c.json.order.id}/status`, { body: { to: "cancelled" } });
+    assert.equal((await owner.req(`/api/panel/orders/${c.json.order.id}/crew`, { body: {} })).status, 409);
+  });
+
+  test("page: when, where, times, what to take (items + props), note, team", async () => {
+    const html = await page(token);
+    for (const s of ["Ertaga", "Dilnoza Rahimova — toʻy", "Navroʻz toʻyxonasi", "tel:+998901234567", "14:00", "Montaj", "Demontaj", "00:30", "Ombor", "Stol kompozitsiyasi", "25 ta", "Shisha vaza 40 sm", "25 ta · rekvizit", "Olib boriladi · 0 / 2", "Qizil gul yoʻq", "Dilshod Rahimov", "Bosh dekorator", "Montaj tugadi"])
+      assert.ok(html.includes(s), s);
+    assert.ok(!html.includes("1\u00a0000\u00a0000") && !html.includes("4\u00a0500\u00a0000"), "money leaked to crew");
+    assert.match(html, /<meta name="robots" content="noindex, nofollow"/);
+    assert.ok((await page("AAAAAAAAAAAAAAAAAAAAAA")).includes("Varaq topilmadi"));
+  });
+
+  test("ticks are shared; bad keys and foreign origins refused", async () => {
+    const o = (await owner.req(`/api/panel/orders/${orderId}`)).json.order;
+    const key = `i:${o.items[0].id}`;
+    assert.equal((await pub(`/api/crew/${token}/check`, { key, on: true }, "https://evil.example")).status, 403);
+    assert.equal((await pub(`/api/crew/${token}/check`, { key: "x:1", on: true })).status, 422);
+    const r = await pub(`/api/crew/${token}/check`, { key, on: true });
+    assert.equal(r.status, 200);
+    assert.deepEqual((await r.json()).checked, [key]);
+    assert.ok((await page(token)).includes("Olib boriladi · 1 / 2"));
+    await pub(`/api/crew/${token}/check`, { key, on: false });
+    assert.ok((await page(token)).includes("Olib boriladi · 0 / 2"));
+  });
+
+  test("Montaj tugadi: once, the team hears, history shows the crew", async () => {
+    calls.length = 0;
+    const r = await pub(`/api/crew/${token}/done`, {});
+    assert.equal(r.status, 200);
+    assert.ok((await r.json()).doneAt);
+    assert.equal((await pub(`/api/crew/${token}/done`, {})).status, 200);
+    const msgs = calls.filter((c) => c.method === "sendMessage" && c.body.chat_id === ownerTg);
+    assert.equal(msgs.length, 1);
+    assert.match(String(msgs[0].body.text), /Montaj tugadi — <b>Dilnoza Rahimova<\/b>/);
+    assert.ok((await owner.req(`/api/panel/orders/${orderId}`)).json.order.crew.doneAt);
+    assert.ok((await page(token)).includes("studiyaga xabar berildi"));
+    const { rows } = await pool.query("select actor_id, diff from studio_events where entity_id = $1 and action = 'crew' order by created_at", [orderId]);
+    assert.deepEqual(rows.map((x) => x.diff.op), ["create", "done"]);
+    assert.equal(rows[1].actor_id, null);
+  });
+
+  test("closes after the event, on revoke and on cancel", async () => {
+    await pool.query("update orders set event_date = $2 where id = $1", [orderId, plus(-3)]);
+    assert.ok((await page(token)).includes("Varaq yopilgan"));
+    assert.ok(!(await page(token)).includes("901234567"), "phone visible on a closed sheet");
+    assert.equal((await pub(`/api/crew/${token}/done`, {})).status, 409);
+    await pool.query("update orders set event_date = $2 where id = $1", [orderId, plus(1)]);
+    assert.ok(!(await page(token)).includes("Varaq yopilgan"));
+    await owner.req(`/api/panel/orders/${orderId}/crew`, { method: "DELETE", body: {} });
+    assert.ok((await page(token)).includes("Varaq yopilgan"));
+    assert.equal((await pub(`/api/crew/${token}/check`, { key: "i:00000000-0000-0000-0000-000000000000", on: true })).status, 409);
   });
 });

@@ -20,6 +20,7 @@ export type OrderFull = {
   total: number; deposit: number | null; notes: string | null; status: OrderStatus; createdAt: string; paid: number; balance: number; payments: Payment[];
   items: OrderItem[];
   offer: OfferLink | null;
+  crew: { url: string; doneAt: string | null } | null;
   lastReminder?: { at: string; channel: string; by: string | null } | null;
 };
 export type OrderItem = { id: string; title: string; detail: string | null; qty: number; unitPrice: number };

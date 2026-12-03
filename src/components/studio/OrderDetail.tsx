@@ -10,6 +10,7 @@ import { reminderLine, RemindDialog } from "./ClientDocs";
 import { dataChanged, useDataVersion, type OrderFull } from "./data";
 import { DateInput, Field, MoneyInput } from "./Fields";
 import { StudioIcon } from "./icons";
+import { CrewDialog } from "./CrewLink";
 import { ConfirmDialog, Menu, Modal } from "./Modal";
 import { OrderForm } from "./OrderForm";
 import { OrderHead } from "./OrderHead";
@@ -29,7 +30,7 @@ export function OrderDetail({ id, onClose, toast }: { id: string; onClose(): voi
   const version = useDataVersion();
   const [order, setOrder] = useState<OrderFull | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [layer, setLayer] = useState<null | "pay" | "edit" | "cancel" | "history" | "smeta" | "remind" | { del: string }>(null);
+  const [layer, setLayer] = useState<null | "pay" | "edit" | "cancel" | "history" | "smeta" | "remind" | "crew" | { del: string }>(null);
   const [nonce, setNonce] = useState(0);
   const isOwner = ctx?.studio.role === "owner";
 
@@ -102,6 +103,7 @@ export function OrderDetail({ id, onClose, toast }: { id: string; onClose(): voi
       : order.status === "done"
         ? [{ label: "Faolga qaytarish", icon: <StudioIcon name="history" />, onSelect: () => void status("active", "Faolga qaytarildi") }]
         : [{ label: "Tiklash", icon: <StudioIcon name="history" />, onSelect: () => void status("active", "Buyurtma tiklandi") }]),
+    ...(order.status !== "cancelled" ? [{ label: "Ekipaj varagʻi", icon: <StudioIcon name="clipboard-text" />, onSelect: () => setLayer("crew") }] : []),
     { label: "Tarix", icon: <StudioIcon name="history" />, onSelect: () => setLayer("history") },
     ...(order.status === "active" ? [{ label: "Bekor qilish", icon: <StudioIcon name="cross" />, danger: true, onSelect: () => setLayer("cancel") }] : []),
   ];
@@ -235,6 +237,7 @@ export function OrderDetail({ id, onClose, toast }: { id: string; onClose(): voi
           }}
         />
       )}
+      {layer === "crew" && <CrewDialog order={order} onOrder={setOrder} onClose={() => setLayer(null)} toast={(text) => toast({ id: Date.now(), text })} />}
       {layer === "cancel" && (
         <ConfirmDialog
           title="Buyurtmani bekor qilasizmi?"
@@ -388,7 +391,7 @@ function History({ order, onBack, onClose }: { order: OrderFull; onBack(): void;
               <h3 className="ds-caps ds-tertiary">{dayLabel(g.day)}</h3>
               {g.items.map((e) => {
                 const { verb, detail } = describe(e);
-                const system = e.action === "offer" && e.diff?.op === "accept" ? "Mijoz" : "Tizim"; // the client acts through the offer link
+                const system = e.action === "offer" && e.diff?.op === "accept" ? "Mijoz" : e.action === "crew" && e.diff?.op === "done" ? "Ekipaj" : "Tizim"; // the client acts through the offer link
                 const who = e.actor?.trim().split(/\s+/)[0] || system;
                 return (
                   <div className="ds-hrow" key={e.id}>
@@ -452,6 +455,8 @@ function describe(e: Ev): { verb: string; detail?: string } {
     const verb = d.op === "add" ? "smetaga qoʻshdi" : d.op === "delete" ? "smetadan oʻchirdi" : "smetani tahrirladi";
     return { verb, detail: [String(d.title ?? ""), t ? `jami ${som(t[0])} → ${som(t[1])}` : null].filter(Boolean).join(" · ") };
   }
+  if (e.action === "crew")
+    return d.op === "done" ? { verb: "montaj tugadi deb belgiladi", detail: "ekipaj varagʻidan" } : d.op === "revoke" ? { verb: "ekipaj varagʻini oʻchirdi" } : { verb: "ekipaj varagʻini yaratdi" };
   if (e.action === "offer")
     return d.op === "accept"
       ? { verb: "taklifni qabul qildi", detail: d.deposit ? `avans ${som(d.deposit)}` : undefined }

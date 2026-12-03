@@ -108,40 +108,59 @@ async function withWarnings(ctx: StudioCtx, orderId: string) {
   return { order, warnings };
 }
 
-/* ── offer link ── */
+/* ── public links (offer · crew) ── */
 const newToken = () => randomBytes(16).toString("base64url"); // 22 chars, 128 bits
 
-/* Idempotent: returns the live link, switching its language if asked. A new link is only made
-   when there is none — so a link already sent to the client keeps working. */
-export async function ensureOffer(ctx: StudioCtx, orderId: string, lang: "uz" | "ru") {
-  const order = await getOrder(ctx, orderId);
-  if (order.status === "cancelled") throw new HttpError(409, "order_cancelled", "Bekor qilingan buyurtmaga taklif yuborib boʻlmaydi");
-  const live = await liveLink(orderId, "offer");
+/* Idempotent: the live link of this kind, made if missing. A link already sent keeps working.
+   `createdBy` null = made by the system (the bot attaching the crew sheet to a task). */
+export async function ensureLink(studioId: string, orderId: string, kind: "offer" | "crew", opts: { lang?: "uz" | "ru"; createdBy: string | null }) {
+  const live = await liveLink(orderId, kind);
   if (live) {
-    if (live.lang !== lang) await db.update(schema.orderLinks).set({ lang }).where(eq(schema.orderLinks.id, live.id));
-  } else {
-    try {
-      await db.transaction(async (tx) => {
-        await tx.insert(schema.orderLinks).values({ orderId, kind: "offer", token: newToken(), lang, createdBy: ctx.user.id });
-        await audit(tx, { studioId: ctx.studio.id, actorId: ctx.user.id, entity: "order", entityId: orderId, action: "offer", diff: { op: "create", lang } });
-      });
-    } catch (e) {
-      // a teammate created it a moment ago (order_links_live) — use theirs
-      if ((e as { cause?: { code?: string } }).cause?.code !== "23505") throw e;
-    }
+    if (opts.lang && live.lang !== opts.lang) await db.update(schema.orderLinks).set({ lang: opts.lang }).where(eq(schema.orderLinks.id, live.id));
+    return { ...live, lang: opts.lang ?? live.lang };
   }
-  return { order: await getOrder(ctx, orderId) };
+  try {
+    return await db.transaction(async (tx) => {
+      const [l] = await tx.insert(schema.orderLinks).values({ orderId, kind, token: newToken(), lang: opts.lang ?? "uz", createdBy: opts.createdBy }).returning();
+      await audit(tx, { studioId, actorId: opts.createdBy, entity: "order", entityId: orderId, action: kind, diff: { op: "create", ...(kind === "offer" ? { lang: l.lang } : {}) } });
+      return l;
+    });
+  } catch (e) {
+    // a teammate (or the bot) created it a moment ago (order_links_live) — use theirs
+    if ((e as { cause?: { code?: string } }).cause?.code !== "23505") throw e;
+    return (await liveLink(orderId, kind))!;
+  }
 }
 
-export async function revokeOffer(ctx: StudioCtx, orderId: string) {
+async function revokeLink(ctx: StudioCtx, orderId: string, kind: "offer" | "crew") {
   await getOrder(ctx, orderId); // tenancy
   await db.transaction(async (tx) => {
     const rows = await tx
       .update(schema.orderLinks)
       .set({ revokedAt: new Date() })
-      .where(and(eq(schema.orderLinks.orderId, orderId), eq(schema.orderLinks.kind, "offer"), isNull(schema.orderLinks.revokedAt)))
+      .where(and(eq(schema.orderLinks.orderId, orderId), eq(schema.orderLinks.kind, kind), isNull(schema.orderLinks.revokedAt)))
       .returning({ id: schema.orderLinks.id });
-    if (rows.length) await audit(tx, { studioId: ctx.studio.id, actorId: ctx.user.id, entity: "order", entityId: orderId, action: "offer", diff: { op: "revoke" } });
+    if (rows.length) await audit(tx, { studioId: ctx.studio.id, actorId: ctx.user.id, entity: "order", entityId: orderId, action: kind, diff: { op: "revoke" } });
   });
   return { order: await getOrder(ctx, orderId) };
 }
+
+async function openOrder(ctx: StudioCtx, orderId: string, what: string) {
+  const order = await getOrder(ctx, orderId);
+  if (order.status === "cancelled") throw new HttpError(409, "order_cancelled", `Bekor qilingan buyurtmaga ${what} yaratib boʻlmaydi`);
+  return order;
+}
+
+export async function ensureOffer(ctx: StudioCtx, orderId: string, lang: "uz" | "ru") {
+  await openOrder(ctx, orderId, "taklif");
+  await ensureLink(ctx.studio.id, orderId, "offer", { lang, createdBy: ctx.user.id });
+  return { order: await getOrder(ctx, orderId) };
+}
+export const revokeOffer = (ctx: StudioCtx, orderId: string) => revokeLink(ctx, orderId, "offer");
+
+export async function ensureCrew(ctx: StudioCtx, orderId: string) {
+  await openOrder(ctx, orderId, "ekipaj varagʻi");
+  await ensureLink(ctx.studio.id, orderId, "crew", { createdBy: ctx.user.id });
+  return { order: await getOrder(ctx, orderId) };
+}
+export const revokeCrew = (ctx: StudioCtx, orderId: string) => revokeLink(ctx, orderId, "crew");

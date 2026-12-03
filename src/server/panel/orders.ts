@@ -13,7 +13,7 @@ import { audit, type StudioCtx } from "./auth";
 import { closeDraftCard, consumeDraft } from "./drafts";
 import { UUID_RE } from "@/server/ids";
 import { SITE_URL } from "@/config/site";
-import { offerPath } from "@/lib/studio/offer";
+import { crewPath, offerPath } from "@/lib/studio/offer";
 import type { DocLang } from "@/lib/studio/clientDocs";
 
 /* Floreal — orders & payments (Tech §2, §5).
@@ -261,6 +261,7 @@ export async function getOrder(ctx: StudioCtx, id: string) {
     liveLink(id, "offer"),
     lastReminder(ctx, id),
   ]);
+  const crew = await liveLink(id, "crew");
   return {
     id: o.id, code: o.code, date: o.eventDate, eventType: o.eventType, venue: o.venue, guests: o.guests,
     client: o.clientName, phone: o.clientPhone, total: o.total, deposit: o.deposit, notes: o.notes, status: o.status,
@@ -276,6 +277,7 @@ export async function getOrder(ctx: StudioCtx, id: string) {
       lastViewedAt: offer.lastViewedAt?.toISOString() ?? null,
       acceptedAt: offer.acceptedAt?.toISOString() ?? null,
     },
+    crew: crew && { url: `${SITE_URL}${crewPath(crew.token)}`, doneAt: (crew.meta?.doneAt as string | undefined) ?? null },
     lastReminder: reminder,
   };
 }
