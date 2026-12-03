@@ -1,0 +1,94 @@
+# CI — every pull request and every push to main.
+# 1) checks: typecheck, lint, unit tests (fast, no database)
+# 2) integration: Postgres + production build + `next start`, then the API and panel test suites
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Route types
+        run: npx next typegen
+      - name: Typecheck
+        run: npx tsc --noEmit
+      - name: Lint
+        run: npx eslint
+      - name: Unit tests
+        run: npm test
+
+  integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: floreal
+          POSTGRES_PASSWORD: floreal
+          POSTGRES_DB: floreal
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U floreal"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql://floreal:floreal@localhost:5432/floreal
+      SMS_PROVIDER: console
+      OTP_PEPPER: ci-only-pepper
+      ADMIN_PASSWORD: ci-admin-password
+      # The frozen marketplace is switched on here so its API tests still run
+      MARKETPLACE: "on"
+      # Panel test harness (tests/panel.test.ts): dev login, test bot, cron secret, mock Bot API
+      PANEL_DEV_LOGIN: "1"
+      TELEGRAM_BOT_TOKEN: 7000000001:AAtest_token_for_local_integration_only
+      CRON_SECRET: cron_test_secret_1234567890
+      TELEGRAM_API_BASE: http://127.0.0.1:3199
+      NEXT_PUBLIC_TELEGRAM_BOT_USERNAME: floreal_uz_bot
+      BASE: http://localhost:3100
+      NEXT_TELEMETRY_DISABLED: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      # test scripts read --env-file=.env.local; the values above come from the job env
+      - name: Env file
+        run: printf 'DATABASE_URL=%s\nSMS_PROVIDER=%s\nOTP_PEPPER=%s\nADMIN_PASSWORD=%s\n' "$DATABASE_URL" "$SMS_PROVIDER" "$OTP_PEPPER" "$ADMIN_PASSWORD" > .env.local
+      - name: Migrate + seed
+        run: npx tsx scripts/predeploy.ts
+      - name: Build
+        run: npx next build
+      - name: Start server
+        run: |
+          PORT=3100 npx next start > server.log 2>&1 &
+          for i in $(seq 1 60); do curl -sf http://localhost:3100/api/health > /dev/null && exit 0; sleep 1; done
+          cat server.log; exit 1
+      - name: API tests
+        run: npm run test:api
+      - name: Panel tests
+        run: npm run test:panel
+      - name: Server log
+        if: failure()
+        run: tail -200 server.log
