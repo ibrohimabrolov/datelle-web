@@ -7,6 +7,8 @@ import { docMoney, type DocLang } from "./clientDocs";
 export const OFFER_TOKEN_RE = /^[A-Za-z0-9_-]{22}$/;
 /* uz → /taklif/…, ru → /kp/… (коммерческое предложение): each under its own <html lang> */
 export const offerPath = (lang: DocLang, token: string) => (lang === "ru" ? `/kp/${token}` : `/taklif/${token}`);
+/* the crew's day-of sheet — Uzbek only: it's for the studio's own people */
+export const crewPath = (token: string) => `/ekipaj/${token}`;
 
 export type OfferItem = { title: string; detail: string | null; qty: number; unitPrice: number };
 export const lineTotal = (i: Pick<OfferItem, "qty" | "unitPrice">) => i.qty * i.unitPrice;

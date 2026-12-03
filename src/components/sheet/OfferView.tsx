@@ -3,6 +3,7 @@ import { itemSubtitle, lineTotal, OFFER_COPY, offerDay } from "@/lib/studio/offe
 import type { PublicOffer } from "@/server/offer";
 import { StudioIcon } from "@/components/studio/icons";
 import { AcceptBar } from "./AcceptBar";
+import { SheetMessage } from "./Sheet";
 
 /* Figma v1.1 · A2 (offer) / A3 (accepted). Server-rendered: readable before any JS arrives. */
 const KIND = { uz: { dekor: "Dekor studiyasi", floristika: "Floristika studiyasi" }, ru: { dekor: "Студия декора", floristika: "Флористическая студия" } } as const;
@@ -144,18 +145,5 @@ export function OfferView({ offer: o, token }: { offer: PublicOffer; token: stri
 /* Unknown or mistyped token — same calm page as a closed offer, without studio details */
 export function OfferMissing({ lang }: { lang: "uz" | "ru" }) {
   const t = OFFER_COPY[lang];
-  return (
-    <div className="sh-page">
-      <main className="sh-body">
-        <div className="sh-done">
-          <span className="sh-mark" data-tone="muted" aria-hidden>
-            <StudioIcon name="cross" size={44} />
-          </span>
-          <h1 className="ds-h1">{t.missing}</h1>
-          <p className="ds-body">{t.missingNext}</p>
-        </div>
-        <p className="sh-foot">{t.footer}</p>
-      </main>
-    </div>
-  );
+  return <SheetMessage title={t.missing} text={t.missingNext} footer={t.footer} />;
 }

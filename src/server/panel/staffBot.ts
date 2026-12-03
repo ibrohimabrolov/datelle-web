@@ -11,6 +11,9 @@ import { botConfig, botUsername } from "../telegram/config";
 import { escapeHtml, parseCommand, type SendMessage, type TgUpdate } from "../telegram/messages";
 import { audit, type StudioCtx } from "./auth";
 import { UUID_RE } from "@/server/ids";
+import { SITE_URL } from "@/config/site";
+import { crewPath } from "@/lib/studio/offer";
+import { ensureLink } from "./smeta";
 import { sha256Hex } from "@/server/ids";
 
 /* Jamoa jadvali · 2-bosqich — the crew in Telegram.
@@ -82,12 +85,12 @@ export async function handleStaffStart(update: TgUpdate): Promise<SendMessage | 
 
 /* ── messages ── */
 type TaskRow = {
-  id: string; studio_id: string; studio: string; kind: string; day: string; starts_at: string; ends_at: string | null; place: string | null; note: string | null;
+  id: string; studio_id: string; order_id: string | null; studio: string; kind: string; day: string; starts_at: string; ends_at: string | null; place: string | null; note: string | null;
   client: string | null; event_type: string | null;
 };
 async function loadTask(taskId: string) {
   const { rows } = await db.execute<TaskRow>(sql`
-    select t.id, t.studio_id, s.name as studio, t.kind, t.day::text, t.starts_at, t.ends_at, t.place, t.note, o.client_name as client, o.event_type
+    select t.id, t.studio_id, t.order_id, s.name as studio, t.kind, t.day::text, t.starts_at, t.ends_at, t.place, t.note, o.client_name as client, o.event_type
     from tasks t join studios s on s.id = t.studio_id left join orders o on o.id = t.order_id
     where t.id = ${taskId} and t.deleted_at is null`);
   if (!rows[0]) return null;
@@ -111,8 +114,27 @@ export function taskText(t: TaskRow, crew: { name: string }[], footer?: string) 
     .filter(Boolean)
     .join("\n");
 }
-const askButtons = (taskId: string) => ({ inline_keyboard: [[{ text: "✅ Tasdiqlayman", callback_data: `tk:ok:${taskId}` }, { text: "Bora olmayman", callback_data: `tk:no:${taskId}` }]] });
-const doneButton = (taskId: string) => ({ inline_keyboard: [[{ text: "Bajarildi ✓", callback_data: `tk:done:${taskId}` }]] });
+type Button = { text: string; callback_data: string } | { text: string; url: string };
+const sheetRow = (url: string | null): Button[][] => (url ? [[{ text: "📋 Varaqni ochish", url }]] : []);
+const askButtons = (taskId: string, sheet: string | null) => ({
+  inline_keyboard: [[{ text: "✅ Tasdiqlayman", callback_data: `tk:ok:${taskId}` }, { text: "Bora olmayman", callback_data: `tk:no:${taskId}` }], ...sheetRow(sheet)],
+});
+const doneButton = (taskId: string, sheet: string | null) => ({ inline_keyboard: [[{ text: "Bajarildi ✓", callback_data: `tk:done:${taskId}` }], ...sheetRow(sheet)] });
+
+/* The order's crew sheet (Tadbir kuni varagʻi) travels with every task of that order — made on first use.
+   Telegram refuses non-https URL buttons (the whole message would fail), so a local http SITE_URL leaves
+   the button out — unless TELEGRAM_API_BASE points at a test double, which accepts anything. */
+const urlButtonsOk = () => SITE_URL.startsWith("https://") || !!process.env.TELEGRAM_API_BASE;
+async function sheetUrl(task: Pick<TaskRow, "studio_id" | "order_id">) {
+  if (!task.order_id || !urlButtonsOk()) return null;
+  try {
+    const l = await ensureLink(task.studio_id, task.order_id, "crew", { createdBy: null });
+    return `${SITE_URL}${crewPath(l.token)}`;
+  } catch (e) {
+    console.warn("[staffBot] crew link failed", e);
+    return null;
+  }
+}
 
 /* Send (or re-send) the task to linked crew. `only` limits it to these staff ids (new assignees);
    `pending` skips people who already answered. Returns how many got it. */
@@ -121,11 +143,12 @@ export async function notifyTask(taskId: string, opts: { only?: string[]; pendin
   const loaded = await loadTask(taskId);
   if (!bot || !loaded) return { sent: 0, linked: 0 };
   const { task, crew } = loaded;
+  const sheet = await sheetUrl(task);
   const targets = crew.filter((c) => c.telegram_id && (!opts.only || opts.only.includes(c.id)) && (!opts.pending || (!c.confirmed_at && !c.declined_at && !c.done_at)));
   let sent = 0;
   for (const c of targets) {
     try {
-      await sendWithRetry(bot.token, "sendMessage", { chat_id: Number(c.telegram_id), text: taskText(task, crew), parse_mode: "HTML", reply_markup: askButtons(task.id) });
+      await sendWithRetry(bot.token, "sendMessage", { chat_id: Number(c.telegram_id), text: taskText(task, crew), parse_mode: "HTML", reply_markup: askButtons(task.id, sheet) });
       await db.update(schema.taskStaff).set({ notifiedAt: new Date() }).where(and(eq(schema.taskStaff.taskId, task.id), eq(schema.taskStaff.staffId, c.id)));
       sent++;
     } catch (e) {
@@ -170,7 +193,7 @@ export async function handleTaskCallback(update: TgUpdate) {
     message_id: cb.message.message_id,
     text: taskText(task, crew, footer),
     parse_mode: "HTML",
-    reply_markup: parsed.action === "ok" ? doneButton(task.id) : { inline_keyboard: [] },
+    reply_markup: parsed.action === "ok" ? doneButton(task.id, await sheetUrl(task)) : { inline_keyboard: parsed.action === "done" ? sheetRow(await sheetUrl(task)) : [] },
   };
 }
 
@@ -189,12 +212,17 @@ async function tellTeam(task: TaskRow, who: string) {
 export async function staffDigests(date = addDays(todayISO(), 1)) {
   const bot = botConfig();
   if (!bot) return { staff: 0, sent: 0 };
-  const { rows } = await db.execute<{ telegram_id: string; name: string; studio: string; kind: string; starts_at: string; ends_at: string | null; place: string | null; task_id: string; staff_id: string }>(sql`
-    select s.telegram_id::text, s.name, st.name as studio, t.kind, t.starts_at, t.ends_at, t.place, t.id as task_id, s.id as staff_id
+  const { rows } = await db.execute<{
+    telegram_id: string; name: string; studio: string; kind: string; starts_at: string; ends_at: string | null; place: string | null; task_id: string; staff_id: string;
+    studio_id: string; order_id: string | null; client: string | null;
+  }>(sql`
+    select s.telegram_id::text, s.name, st.name as studio, t.kind, t.starts_at, t.ends_at, t.place, t.id as task_id, s.id as staff_id,
+           t.studio_id, t.order_id, o.client_name as client
     from task_staff ts
     join tasks t on t.id = ts.task_id and t.deleted_at is null
     join staff s on s.id = ts.staff_id and s.deleted_at is null and s.telegram_id is not null
     join studios st on st.id = t.studio_id
+    left join orders o on o.id = t.order_id and o.status <> 'cancelled'
     where t.day = ${date} and ts.declined_at is null
     order by s.telegram_id, t.starts_at`);
   const byChat = new Map<string, typeof rows>();
@@ -203,8 +231,15 @@ export async function staffDigests(date = addDays(todayISO(), 1)) {
   for (const [chat, jobs] of byChat) {
     const lines = jobs.map((j) => `• ${j.ends_at ? `${j.starts_at}–${j.ends_at}` : j.starts_at} — <b>${escapeHtml(kindLabel(j.kind))}</b>${j.place ? `, ${escapeHtml(j.place)}` : ""}${new Set(jobs.map((x) => x.studio)).size > 1 ? ` (${escapeHtml(j.studio)})` : ""}`);
     const text = [`Ertaga, ${dayLabel(date)}:`, ...lines, "", "Kechikmang — studiya sizga ishonadi 🌿"].join("\n");
+    // one "📋 <client> — varaq" button per event (Figma C2), at most three
+    const orders = [...new Map(jobs.filter((j) => j.order_id && j.client).map((j) => [j.order_id!, j])).values()].slice(0, 3);
+    const buttons: Button[][] = [];
+    for (const j of orders) {
+      const url = await sheetUrl({ studio_id: j.studio_id, order_id: j.order_id });
+      if (url) buttons.push([{ text: orders.length > 1 ? `📋 ${j.client!.split(" ")[0]} — varaq` : "📋 Varaqni ochish", url }]);
+    }
     try {
-      await sendWithRetry(bot.token, "sendMessage", { chat_id: Number(chat), text, parse_mode: "HTML" });
+      await sendWithRetry(bot.token, "sendMessage", { chat_id: Number(chat), text, parse_mode: "HTML", ...(buttons.length ? { reply_markup: { inline_keyboard: buttons } } : {}) });
       sent++;
     } catch (e) {
       if (e instanceof TelegramError && e.permanent) await db.update(schema.staff).set({ telegramId: null, linkedAt: null }).where(inArray(schema.staff.id, jobs.map((j) => j.staff_id)));

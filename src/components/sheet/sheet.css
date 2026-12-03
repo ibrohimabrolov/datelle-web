@@ -48,3 +48,40 @@
 .sh-bar { position: sticky; bottom: 0; z-index: 1; background: var(--ds-bg-canvas); box-shadow: inset 0 1px 0 var(--ds-border-subtle); }
 .sh-bar > div { max-width: 520px; margin: 0 auto; padding: var(--ds-space-12) var(--ds-space-16) calc(var(--ds-space-12) + env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: var(--ds-space-8); }
 .sh-bar .ds-alert { margin: 0; }
+
+/* ── crew day-of sheet (C1) ── */
+.sh-when { color: var(--ds-text-brand); }
+.sh-title .ds-body-sm { color: var(--ds-text-secondary); }
+.sh-place { padding: var(--ds-space-16); border-radius: var(--ds-radius-xl); background: var(--ds-bg-surface); display: flex; flex-direction: column; gap: var(--ds-space-12); }
+.sh-place > div:first-child { display: flex; flex-direction: column; gap: 2px; }
+.sh-place b { font: var(--ds-type-body-strong); }
+.sh-place span { font: var(--ds-type-body-small); color: var(--ds-text-secondary); }
+.sh-place-actions { display: flex; gap: var(--ds-space-8); }
+.sh-place-actions a { flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: var(--ds-space-8); height: 44px; border-radius: var(--ds-radius-full); font: var(--ds-type-label-strong); color: var(--ds-text-primary); }
+.sh-place-actions a:hover { background: var(--ds-state-hover); }
+.sh-place-actions svg { color: var(--ds-icon-default); }
+
+/* Concept/TimelineRow: time 52 · brand dot · label */
+.sh-timeline { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.sh-timeline li { display: grid; grid-template-columns: 48px 8px 1fr; align-items: start; column-gap: var(--ds-space-12); padding: 11px 0; }
+.sh-timeline time { font: var(--ds-type-body-strong); font-variant-numeric: tabular-nums; }
+.sh-timeline i { width: 8px; height: 8px; margin-top: 7px; border-radius: var(--ds-radius-full); background: var(--ds-brand-solid); }
+.sh-timeline li > div { display: flex; flex-direction: column; gap: 2px; font: var(--ds-type-body-default); }
+.sh-timeline small { font: var(--ds-type-body-small); color: var(--ds-text-secondary); }
+
+.sh-checks { list-style: none; margin: 0; padding: 0; }
+.sh-checks label { display: flex; align-items: center; gap: var(--ds-space-12); min-height: 44px; cursor: pointer; font: var(--ds-type-body-default); }
+.sh-checks small { font: var(--ds-type-body-small); color: var(--ds-text-tertiary); }
+.sh-checks label:has(input:checked) > span:not(.ds-checkbox) { color: var(--ds-text-secondary); }
+
+.sh-notecard { margin: 0; padding: var(--ds-space-16); border-radius: var(--ds-radius-lg); background: var(--ds-amber-50); color: var(--ds-text-primary); font: var(--ds-type-body-default); white-space: pre-line; }
+
+.sh-team { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.sh-team li > * { display: flex; align-items: center; gap: var(--ds-space-12); min-height: 52px; }
+.sh-team .ds-avatar { width: 40px; height: 40px; font: var(--ds-type-label-strong); }
+.sh-team li span:not(.ds-avatar) { flex: 1; display: flex; flex-direction: column; gap: 2px; }
+.sh-team b { font: var(--ds-type-body-medium); }
+.sh-team small { font: var(--ds-type-body-small); color: var(--ds-text-secondary); }
+.sh-team svg { color: var(--ds-icon-brand); }
+
+.sh-donebar { display: flex; align-items: center; justify-content: center; gap: var(--ds-space-8); min-height: 52px; margin: 0; border-radius: var(--ds-radius-full); background: var(--ds-status-success-bg); color: var(--ds-status-success); font: var(--ds-type-label-strong); }
