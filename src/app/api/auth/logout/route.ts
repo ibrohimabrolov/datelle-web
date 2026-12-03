@@ -1,8 +1,8 @@
 import type { NextRequest } from "next/server";
 import { endSession } from "@/server/auth";
-import { assertSameOrigin, json, route } from "@/server/http";
+import { assertSameOrigin, json, marketRoute } from "@/server/http";
 
-export const POST = route(async (req: NextRequest) => {
+export const POST = marketRoute(async (req: NextRequest) => {
   assertSameOrigin(req);
   await endSession();
   return json({ ok: true });

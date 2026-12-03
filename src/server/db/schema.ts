@@ -52,7 +52,7 @@ export const sessions = pgTable(
     /* "site" = marketplace (dt_session), "panel" = Floreal (dt_panel). A token never works in the other area. */
     scope: sessionScope("scope").notNull().default("site"),
   },
-  (t) => [index("sessions_user_idx").on(t.userId)],
+  (t) => [index("sessions_user_idx").on(t.userId), index("sessions_expires_idx").on(t.expiresAt)],
 );
 
 export const otpCodes = pgTable(

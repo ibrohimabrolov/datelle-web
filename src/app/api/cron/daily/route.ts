@@ -8,6 +8,7 @@ import { callTelegram, TelegramError } from "@/server/telegram/api";
 import { botConfig, cronSecret, panelUrl } from "@/server/telegram/config";
 import { loadDigests } from "@/server/telegram/digests";
 import { fanOutReminders } from "@/server/telegram/reminders";
+import { purgeStaleRows } from "@/server/housekeeping";
 import { purgeOrphanFiles } from "@/server/panel/files";
 import { staffDigests } from "@/server/panel/staffBot";
 import { subscriptionNotices } from "@/server/subscriptions";
@@ -22,6 +23,9 @@ export const GET = route(async (req: NextRequest) => {
   const secret = cronSecret();
   if (!secret) throw new HttpError(503, "cron_disabled", "Cron sozlanmagan");
   if (!verifySecret(auth.replace(/^Bearer\s+/i, ""), secret)) throw new HttpError(401, "bad_secret", "Ruxsat yoʻq");
+
+  // Housekeeping first, so it runs even when the bot is not configured
+  const purged = await purgeStaleRows().catch((e) => ({ error: e instanceof Error ? e.message : String(e) }));
 
   const bot = botConfig();
   if (!bot) throw new HttpError(503, "bot_disabled", "Bot sozlanmagan");
@@ -48,6 +52,6 @@ export const GET = route(async (req: NextRequest) => {
   // Uploads nobody kept (replaced logo, a form closed without saving) — after a day
   const filesPurged = await purgeOrphanFiles().catch((e) => (console.warn("[cron:daily] purge failed", e), -1));
 
-  console.info("[cron:daily]", date, JSON.stringify(result), JSON.stringify(subscriptions), JSON.stringify(crew), "files", filesPurged);
-  return json({ ok: true, date, ...result, subscriptions, crew, filesPurged, ms: Date.now() - started });
+  console.info("[cron:daily]", date, JSON.stringify(result), JSON.stringify(subscriptions), JSON.stringify(crew), "files", filesPurged, "purged", JSON.stringify(purged));
+  return json({ ok: true, date, ...result, subscriptions, crew, filesPurged, purged, ms: Date.now() - started });
 });

@@ -2,7 +2,7 @@ import type { NextRequest } from "next/server";
 import { z } from "zod";
 import { DISTRICTS } from "@/data/catalog";
 import { db, schema } from "@/server/db";
-import { assertSameOrigin, body, clientIp, json, route } from "@/server/http";
+import { assertSameOrigin, body, clientIp, json, marketRoute } from "@/server/http";
 import { phoneSchema } from "@/server/phone";
 import { limit } from "@/server/ratelimit";
 
@@ -16,7 +16,7 @@ const schemaIn = z.object({
   phone: phoneSchema,
 });
 
-export const POST = route(async (req: NextRequest) => {
+export const POST = marketRoute(async (req: NextRequest) => {
   assertSameOrigin(req);
   await limit(`partner:ip:${clientIp(req)}`, 5, 3600);
   const input = await body(req, schemaIn);

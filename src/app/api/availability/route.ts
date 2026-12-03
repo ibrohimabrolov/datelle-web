@@ -1,11 +1,11 @@
 import type { NextRequest } from "next/server";
 import { parseFilters } from "@/data/catalog";
 import { availabilitySummary } from "@/server/catalog";
-import { HttpError, json, route } from "@/server/http";
+import { HttpError, json, marketRoute } from "@/server/http";
 import { addDays, isISODate, todayISO } from "@/lib/dates";
 
 /* Free-vendor counts per day for the given filters: ?from=YYYY-MM-DD&days=N&tur=…&tadbir=… */
-export const GET = route(async (req: NextRequest) => {
+export const GET = marketRoute(async (req: NextRequest) => {
   const sp = req.nextUrl.searchParams;
   const from = sp.get("from") ?? todayISO();
   if (!isISODate(from)) throw new HttpError(422, "validation", "from notoʻgʻri");

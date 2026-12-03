@@ -8,8 +8,8 @@ import { FILE_KINDS, MAX_FILE_BYTES, saveFile, type FileKind } from "@/server/pa
 export const POST = route(async (req: NextRequest) => {
   const ct = req.headers.get("content-type") ?? "";
   if (!/^image\/(png|jpeg|webp)$/.test(ct)) throw new HttpError(415, "unsupported_media_type", "Faqat PNG, JPG yoki WebP rasm");
-  const origin = req.headers.get("origin");
-  if (!origin || new URL(origin).host !== req.headers.get("host")) throw new HttpError(403, "bad_origin", "Ruxsat yoʻq");
+  const origin = URL.parse(req.headers.get("origin") ?? "");
+  if (!origin || origin.host !== req.headers.get("host")) throw new HttpError(403, "bad_origin", "Ruxsat yoʻq");
   const kind = req.nextUrl.searchParams.get("kind") as FileKind;
   if (!FILE_KINDS.includes(kind)) throw new HttpError(422, "bad_kind", "Notoʻgʻri turdagi fayl");
   if (Number(req.headers.get("content-length") ?? 0) > MAX_FILE_BYTES) throw new HttpError(413, "too_large", "Rasm 2 MB dan katta");
