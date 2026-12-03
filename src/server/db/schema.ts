@@ -211,7 +211,8 @@ export const rateLimits = pgTable(
 
 export const studioPlan = pgEnum("studio_plan", ["founding", "standard"]);
 export const memberRole = pgEnum("member_role", ["owner", "manager"]);
-export const orderStatus = pgEnum("order_status", ["active", "done", "cancelled"]);
+/* inquiry = a lead (Soʻrovlar): no money yet, may hold its date for a few days (hold_until) */
+export const orderStatus = pgEnum("order_status", ["active", "done", "cancelled", "inquiry"]);
 export const paymentMethod = pgEnum("payment_method", ["cash", "card", "transfer"]);
 
 export const studios = pgTable(
@@ -301,6 +302,13 @@ export const orders = pgTable(
     createdAt: ts("created_at").notNull().defaultNow(),
     updatedAt: ts("updated_at").notNull().defaultNow(),
     cancelledAt: ts("cancelled_at"),
+    /* Soʻrovlar (v1.1 · 12) */
+    source: text("source"), // telegram | instagram | tavsiya | qongiroq | boshqa (INQUIRY_SOURCES)
+    sourceNote: text("source_note"), // "Dilnoza R." — who recommended, which post
+    holdUntil: ts("hold_until"), // while in the future, the lead's date counts toward the day's capacity
+    lostAt: ts("lost_at"),
+    lostReason: text("lost_reason"),
+    convertedAt: ts("converted_at"), // inquiry → active
   },
   (t) => [
     index("orders_studio_date_idx").on(t.studioId, t.eventDate),

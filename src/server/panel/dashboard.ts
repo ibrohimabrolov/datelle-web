@@ -81,7 +81,7 @@ export async function dashboard(ctx: StudioCtx) {
              count(*) filter (where ${createdDay} between ${`${month}-01`} and ${today} and coalesce(pp.paid, 0) > 0) as adv,
              coalesce(sum(pp.paid) filter (where ${createdDay} between ${`${month}-01`} and ${today}), 0) as adv_sum
       from orders o left join ${paidSub} pp on pp.order_id = o.id
-      where o.studio_id = ${studioId} and o.status <> 'cancelled'`),
+      where o.studio_id = ${studioId} and o.status in ('active', 'done')`),
   ]);
 
   const fill = (keys: string[], rows: { k: string; paid: string }[]) => {

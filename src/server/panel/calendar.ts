@@ -7,7 +7,7 @@ import { db, schema } from "../db";
 import { HttpError } from "../http";
 import { audit, type StudioCtx } from "./auth";
 
-export type CalendarOrder = { id: string; client: string; venue: string | null; eventType: string; total: number; paid: number; balance: number };
+export type CalendarOrder = { id: string; client: string; venue: string | null; eventType: string; total: number; paid: number; balance: number; hold?: true };
 export type CalendarDay = { date: string; status: DayStatus; load: number; blocked: boolean; reason: string | null; note: string | null; orders: CalendarOrder[] };
 
 const MONTH_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
@@ -16,7 +16,7 @@ export const parseMonth = (m: string | null) => {
   return m;
 };
 
-type OrderRow = { id: string; event_date: string; client_name: string; venue: string | null; event_type: string; total: string; paid: string };
+type OrderRow = { id: string; event_date: string; client_name: string; venue: string | null; event_type: string; total: string; paid: string; status: string };
 
 /* Month view: only days that carry data (orders or a row in studio_days) — the UI treats the rest as free.
    One round-trip per table; balance = total − Σ live payments (soft-deleted payments never count). */
@@ -28,12 +28,13 @@ export async function monthView(ctx: StudioCtx, month: string) {
 
   const [{ rows: orderRows }, dayRows] = await Promise.all([
     db.execute<OrderRow>(sql`
-      select o.id, o.event_date::text, o.client_name, o.venue, o.event_type, o.total,
+      select o.id, o.event_date::text, o.client_name, o.venue, o.event_type, o.total, o.status,
              coalesce((select sum(p.amount) from order_payments p where p.order_id = o.id and p.deleted_at is null), 0) as paid
       -- a finished event still happened on that day: only cancelled orders free it
       from orders o
-      where o.studio_id = ${studioId} and o.status in ('active', 'done') and o.event_date between ${from} and ${to}
-      order by o.event_date, o.created_at`),
+      where o.studio_id = ${studioId} and o.event_date between ${from} and ${to}
+        and (o.status in ('active', 'done') or (o.status = 'inquiry' and o.lost_at is null and o.hold_until > now()))
+      order by o.status = 'inquiry', o.event_date, o.created_at`),
     db
       .select({ day: schema.studioDays.day, blocked: schema.studioDays.blocked, reason: schema.studioDays.reason, note: schema.studioDays.note })
       .from(schema.studioDays)
@@ -48,10 +49,17 @@ export async function monthView(ctx: StudioCtx, month: string) {
   };
   for (const r of dayRows) Object.assign(day(r.day), { blocked: r.blocked, reason: r.reason, note: r.note });
   let due = 0;
+  let events = 0;
   for (const r of orderRows) {
     const total = Number(r.total);
     const paid = Number(r.paid);
     const balance = total - paid;
+    // a held lead fills the day (capacity) but is no event and owes nothing yet
+    if (r.status === "inquiry") {
+      day(r.event_date).orders.push({ id: r.id, client: r.client_name, venue: r.venue, eventType: r.event_type, total, paid, balance: 0, hold: true });
+      continue;
+    }
+    events++;
     if (balance > 0) due++;
     day(r.event_date).orders.push({ id: r.id, client: r.client_name, venue: r.venue, eventType: r.event_type, total, paid, balance });
   }
@@ -60,7 +68,7 @@ export async function monthView(ctx: StudioCtx, month: string) {
     .map((d) => ({ ...d, load: d.orders.length, status: dayStatus(d.orders.length, cap, d.blocked) }))
     .sort((a, b) => (a.date < b.date ? -1 : 1));
 
-  return { month, today: todayISO(), capacity: cap, summary: { events: orderRows.length, due }, days };
+  return { month, today: todayISO(), capacity: cap, summary: { events, due }, days };
 }
 
 /* ── close / reopen a day ── */

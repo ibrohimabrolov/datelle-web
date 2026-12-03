@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { itemSubtitle, itemsTotal, OFFER_COPY, OFFER_TOKEN_RE, offerDay, offerMessage, offerPath } from "../src/lib/studio/offer";
+import { holdState, leadStage, sourceLabel } from "../src/lib/studio/leads";
 import { canBlock, dayStatus, eventTone, freeSlots, monthWeeks, reasonLabel } from "../src/lib/studio/calendar";
 
 test("day status: capacity 1 — any order books the day", () => {
@@ -154,4 +155,32 @@ test("offer: copy reads like the studio wrote it", () => {
   assert.match(uz, /Hurmat bilan, Gulzor Decor$/);
   const ru = offerMessage({ client: "Камола", date: "2027-01-05", eventType: "toy", studio: "Gulzor", url: "u" }, "ru");
   assert.match(ru, /^Здравствуйте, Камола!\nНаше предложение на 5 января/);
+});
+
+/* ── Soʻrovlar ── */
+test("lead stage is derived: new → offer → seen → accepted; stale ones turn amber", () => {
+  const now = Date.parse("2026-12-10T12:00:00+05:00");
+  const base = { createdAt: "2026-12-10T09:00:00+05:00", offerAt: null, viewedAt: null, acceptedAt: null, holdUntil: null };
+  assert.deepEqual(leadStage(base, now), { label: "Yangi", tone: "brand" });
+  assert.equal(leadStage({ ...base, createdAt: "2026-12-07T09:00:00+05:00" }, now).tone, "warning");
+  assert.deepEqual(leadStage({ ...base, offerAt: "2026-12-08T20:00:00+05:00" }, now), { label: "Taklif · 2 kun", tone: "brand" });
+  assert.equal(leadStage({ ...base, offerAt: "2026-12-06T20:00:00+05:00" }, now).tone, "warning");
+  assert.deepEqual(leadStage({ ...base, offerAt: "2026-12-08T20:00:00+05:00", viewedAt: "2026-12-10T08:00:00+05:00" }, now), { label: "Koʻrdi · bugun", tone: "brand" });
+  assert.equal(leadStage({ ...base, offerAt: "x", viewedAt: "2026-12-09T23:00:00+05:00" }, now).label, "Koʻrdi · kecha");
+  assert.deepEqual(leadStage({ ...base, acceptedAt: "2026-12-10T10:00:00+05:00" }, now), { label: "Avans kutilmoqda", tone: "brand" });
+});
+
+test("hold: days left, last-day warning, expired", () => {
+  const now = Date.parse("2026-12-10T12:00:00Z");
+  assert.equal(holdState(null, now), null);
+  assert.deepEqual(holdState("2026-12-13T12:00:00Z", now), { label: "Ushlangan · 3 kun", tone: "brand", active: true });
+  assert.equal(holdState("2026-12-12T18:00:00Z", now)!.label, "Ushlangan · 2 kun"); // 54 h
+  assert.equal(holdState("2026-12-11T12:30:00Z", now)!.label, "Ushlangan · 1 kun"); // 24½ h
+  assert.deepEqual(holdState("2026-12-11T06:00:00Z", now), { label: "Ushlangan · 18 soat", tone: "warning", active: true });
+  assert.deepEqual(holdState("2026-12-10T11:59:00Z", now), { label: "Ushlash tugadi", tone: "neutral", active: false });
+  assert.equal(sourceLabel("tavsiya"), "Tavsiya");
+  assert.equal(sourceLabel("x"), null);
+  // a lead never moves through the status machine — only convert / lost
+  assert.equal(canTransition("inquiry", "active"), false);
+  assert.equal(canTransition("active", "inquiry" as never), false);
 });

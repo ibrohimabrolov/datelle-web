@@ -15,6 +15,7 @@ import { UUID_RE } from "@/server/ids";
 import { SITE_URL } from "@/config/site";
 import { crewPath, offerPath } from "@/lib/studio/offer";
 import type { DocLang } from "@/lib/studio/clientDocs";
+import { MAX_HOLD_DAYS, SOURCE_SLUGS } from "@/lib/studio/leads";
 
 /* Floreal — orders & payments (Tech §2, §5).
    Money is integer soʻm. Balance is always computed from live payments; payments are never physically deleted. */
@@ -41,6 +42,9 @@ const orderFields = {
   notes: z.string().trim().max(500, "Koʻpi bilan 500 ta belgi").optional().transform((v) => v || null),
   /* avans the studio asks for in the client offer; null = not set */
   deposit: money("Avans").nullable().optional(),
+  /* where the client came from (leads mostly): Telegram, Instagram, Tavsiya… + "Dilnoza R." */
+  source: z.enum(SOURCE_SLUGS, { error: "Manbani tanlang" }).nullish(),
+  sourceNote: z.string().trim().max(80, "Koʻpi bilan 80 ta belgi").nullish().transform((v) => v || null),
 };
 
 export const createSchema = z
@@ -50,7 +54,10 @@ export const createSchema = z
       .object({ amount: money("Avans").min(1, "Avans 0 dan katta boʻlsin"), method: z.enum(METHODS).default("cash") })
       .optional(),
     draftId: z.string().regex(/^[A-Za-z0-9_-]{16}$/).optional(), // Forward → buyurtma
+    /* a lead (Soʻrov) instead of an order: no money yet, may hold the date */
+    inquiry: z.object({ holdDays: z.number().int().min(0).max(MAX_HOLD_DAYS).default(0) }).optional(),
   })
+  .refine((o) => !(o.inquiry && o.advance), { message: "Soʻrovda avans boʻlmaydi — avans olinganda buyurtmaga aylantiring", path: ["advance", "amount"] })
   .refine((o) => !o.advance || o.advance.amount <= o.total, { message: "Avans summadan oshmasin", path: ["advance", "amount"] })
   .refine((o) => o.deposit == null || o.deposit <= o.total, { message: "Avans summadan oshmasin", path: ["deposit"] })
   .refine((o) => dateInWindow(o.eventDate), { message: "Sana 2 yil oraligʻida boʻlsin", path: ["eventDate"] });
@@ -68,6 +75,13 @@ export const paymentSchema = z.object({
 });
 
 export const statusSchema = z.object({ to: z.enum(["active", "done", "cancelled"]) });
+export const holdSchema = z.object({ days: z.number().int().min(0).max(MAX_HOLD_DAYS) });
+export const lostSchema = z.object({ reason: z.string().trim().max(120, "Koʻpi bilan 120 ta belgi").nullish().transform((v) => v || null) });
+export const convertSchema = z.object({
+  amount: money("Avans").default(0),
+  method: z.enum(METHODS).default("cash"),
+  paidOn: isoDate.optional(),
+});
 
 /* Old orders can be entered during setup (2 years back); bookings go up to 2 years ahead */
 function dateInWindow(iso: string) {
@@ -94,6 +108,8 @@ export const listQuery = z.object({
 type Row = {
   id: string; code: string; event_date: string; client_name: string; client_phone: string; venue: string | null;
   event_type: string; total: string; paid: string; status: OrderStatus;
+  created_at: string; hold_until: string | null; source: string | null; lost_reason: string | null; n_items: string;
+  offer_at: string | null; viewed_at: string | null; accepted_at: string | null;
 };
 
 export async function listOrders(ctx: StudioCtx, input: z.infer<typeof listQuery>) {
@@ -101,12 +117,14 @@ export async function listOrders(ctx: StudioCtx, input: z.infer<typeof listQuery
   const studioId = ctx.studio.id;
   const balance = sql`(o.total - coalesce(p.paid, 0))`;
   const viewWhere: Record<OrderView, ReturnType<typeof sql>> = {
+    inquiries: sql`o.status = 'inquiry' and o.lost_at is null`,
+    lost: sql`o.status = 'inquiry' and o.lost_at is not null`,
     upcoming: sql`o.status = 'active' and o.event_date >= ${today}`,
     debt: sql`o.status in ('active', 'done') and ${balance} > 0`,
     past: sql`o.status in ('active', 'done') and (o.event_date < ${today} or o.status = 'done')`,
     cancelled: sql`o.status = 'cancelled'`,
   };
-  const defaultDir: Record<OrderView, "asc" | "desc"> = { upcoming: "asc", debt: "asc", past: "desc", cancelled: "desc" };
+  const defaultDir: Record<OrderView, "asc" | "desc"> = { inquiries: "asc", upcoming: "asc", debt: "asc", past: "desc", cancelled: "desc", lost: "desc" };
   const dir = input.dir ?? (input.sort === "date" ? defaultDir[input.view] : "desc");
   const sortCol = { date: sql`o.event_date`, total: sql`o.total`, balance }[input.sort];
   const order = dir === "asc" ? sql`${sortCol} asc, o.created_at asc` : sql`${sortCol} desc, o.created_at desc`;
@@ -122,6 +140,7 @@ export async function listOrders(ctx: StudioCtx, input: z.infer<typeof listQuery
   const from = sql`
     from orders o
     left join (select order_id, sum(amount) as paid from order_payments where deleted_at is null group by order_id) p on p.order_id = o.id
+    left join order_links ol on ol.order_id = o.id and ol.kind = 'offer' and ol.revoked_at is null
     where o.studio_id = ${studioId}`;
   const inMonth = input.month ? sql`and to_char(o.event_date, 'YYYY-MM') = ${input.month}` : sql``;
   const base = sql`${from} ${inMonth}`;
@@ -130,12 +149,17 @@ export async function listOrders(ctx: StudioCtx, input: z.infer<typeof listQuery
   const [{ rows }, { rows: counts }, { rows: months }] = await Promise.all([
     db.execute<Row & { total_count: string }>(sql`
       select o.id, o.code, o.event_date::text, o.client_name, o.client_phone, o.venue, o.event_type, o.total,
-             coalesce(p.paid, 0) as paid, o.status, count(*) over () as total_count
+             coalesce(p.paid, 0) as paid, o.status, count(*) over () as total_count,
+             o.created_at, o.hold_until, o.source, o.lost_reason, ol.created_at as offer_at, ol.last_viewed_at as viewed_at, ol.accepted_at,
+             (select count(*) from order_items i where i.order_id = o.id) as n_items
       ${base} and ${viewWhere[input.view]} ${search}
       order by ${order}
       limit ${per} offset ${(input.page - 1) * per}`),
-    db.execute<Record<OrderView | "active", string>>(sql`
-      select count(*) filter (where ${viewWhere.upcoming}) as upcoming,
+    db.execute<Record<OrderView | "active" | "holds", string>>(sql`
+      select count(*) filter (where ${viewWhere.inquiries}) as inquiries,
+             count(*) filter (where ${viewWhere.lost}) as lost,
+             count(*) filter (where ${viewWhere.inquiries} and o.hold_until > now()) as holds,
+             count(*) filter (where ${viewWhere.upcoming}) as upcoming,
              count(*) filter (where ${viewWhere.debt}) as debt,
              count(*) filter (where ${viewWhere.past}) as past,
              count(*) filter (where ${viewWhere.cancelled}) as cancelled,
@@ -156,12 +180,20 @@ export async function listOrders(ctx: StudioCtx, input: z.infer<typeof listQuery
     month: input.month ?? null,
     months: months.map((m) => ({ ym: m.ym, count: Number(m.n) })),
     total: rows.length ? Number(rows[0].total_count) : 0,
-    counts: { upcoming: +c.upcoming, debt: +c.debt, past: +c.past, cancelled: +c.cancelled, active: +c.active },
+    counts: { inquiries: +c.inquiries, lost: +c.lost, holds: +c.holds, upcoming: +c.upcoming, debt: +c.debt, past: +c.past, cancelled: +c.cancelled, active: +c.active },
     today,
     items: rows.map((r) => {
       const total = Number(r.total);
       const paid = Number(r.paid);
-      return { id: r.id, code: r.code, date: r.event_date, client: r.client_name, phone: r.client_phone, venue: r.venue, eventType: r.event_type, total, paid, balance: total - paid, status: r.status };
+      const iso = (v: string | null) => (v ? new Date(v).toISOString() : null);
+      const lead =
+        r.status === "inquiry"
+          ? {
+              createdAt: new Date(r.created_at).toISOString(), offerAt: iso(r.offer_at), viewedAt: iso(r.viewed_at), acceptedAt: iso(r.accepted_at),
+              holdUntil: iso(r.hold_until), source: r.source, lostReason: r.lost_reason, items: Number(r.n_items),
+            }
+          : null;
+      return { id: r.id, code: r.code, date: r.event_date, client: r.client_name, phone: r.client_phone, venue: r.venue, eventType: r.event_type, total, paid, balance: total - paid, status: r.status, lead };
     }),
   };
 }
@@ -177,10 +209,14 @@ export async function orderCounts(ctx: StudioCtx) {
   return { debt: Number(rows[0].debt), active: Number(rows[0].active) };
 }
 
+/* What fills a day: orders that happen (active, done) and leads whose hold is still running */
+export const TAKES_DAY = sql`(status in ('active', 'done') or (status = 'inquiry' and lost_at is null and hold_until > now()))`;
+const holdUntil = (days: number) => (days > 0 ? new Date(Date.now() + days * 86_400_000) : null);
+
 /* ── create ── */
 async function dayWarnings(studioId: string, capacity: number, date: string, excludeOrder?: string) {
   const { rows } = await db.execute<{ load: string; blocked: boolean | null }>(sql`
-    select (select count(*) from orders where studio_id = ${studioId} and event_date = ${date} and status in ('active', 'done')
+    select (select count(*) from orders where studio_id = ${studioId} and event_date = ${date} and ${TAKES_DAY}
               ${excludeOrder ? sql`and id <> ${excludeOrder}` : sql``}) as load,
            (select blocked from studio_days where studio_id = ${studioId} and day = ${date}) as blocked`);
   const w: string[] = [];
@@ -193,9 +229,10 @@ const newCode = () => `DS-${randomInt(100_000, 1_000_000)}`;
 
 export async function createOrder(ctx: StudioCtx, input: z.infer<typeof createSchema>) {
   const studioId = ctx.studio.id;
-  // capacity is a warning, never a block (Tech §2): the studio decides
-  const warnings = await dayWarnings(studioId, ctx.studio.dailyCapacity, input.eventDate);
-  const { advance, draftId, ...fields } = input;
+  // capacity is a warning, never a block (Tech §2): the studio decides. A lead without a hold takes no place.
+  const warnings = input.inquiry && !input.inquiry.holdDays ? [] : await dayWarnings(studioId, ctx.studio.dailyCapacity, input.eventDate);
+  const { advance, draftId, inquiry, ...fields } = input;
+  const lead = inquiry ? { status: "inquiry" as const, holdUntil: holdUntil(inquiry.holdDays) } : {};
   let card: Awaited<ReturnType<typeof consumeDraft>> = null;
 
   for (let attempt = 0; ; attempt++) {
@@ -203,7 +240,7 @@ export async function createOrder(ctx: StudioCtx, input: z.infer<typeof createSc
       const order = await db.transaction(async (tx) => {
         const [o] = await tx
           .insert(schema.orders)
-          .values({ ...fields, guests: fields.guests ?? null, studioId, code: newCode(), createdBy: ctx.user.id })
+          .values({ ...fields, ...lead, source: fields.source ?? (draftId ? "telegram" : null), guests: fields.guests ?? null, studioId, code: newCode(), createdBy: ctx.user.id })
           .returning({ id: schema.orders.id, code: schema.orders.code });
         if (advance) {
           await tx.insert(schema.orderPayments).values({ orderId: o.id, amount: advance.amount, method: advance.method, paidOn: todayISO(), note: "Avans", createdBy: ctx.user.id });
@@ -215,7 +252,7 @@ export async function createOrder(ctx: StudioCtx, input: z.infer<typeof createSc
           entity: "order",
           entityId: o.id,
           action: "create",
-          diff: { ...fields, advance: advance ?? null, ...(card ? { source: "telegram" } : {}) },
+          diff: { ...fields, advance: advance ?? null, ...(card ? { source: "telegram" } : {}), ...(inquiry ? { inquiry: { holdDays: inquiry.holdDays } } : {}) },
         });
         return o;
       });
@@ -262,9 +299,19 @@ export async function getOrder(ctx: StudioCtx, id: string) {
     lastReminder(ctx, id),
   ]);
   const crew = await liveLink(id, "crew");
+  let lead = null;
+  if (o.status === "inquiry") {
+    const { rows } = await db.execute<{ load: string }>(sql`
+      select count(*) as load from orders where studio_id = ${ctx.studio.id} and event_date = ${o.eventDate} and id <> ${id} and ${TAKES_DAY}`);
+    lead = {
+      holdUntil: o.holdUntil?.toISOString() ?? null, lostAt: o.lostAt?.toISOString() ?? null, lostReason: o.lostReason,
+      freeSlots: Math.max(0, ctx.studio.dailyCapacity - Number(rows[0].load) - 1),
+    };
+  }
   return {
     id: o.id, code: o.code, date: o.eventDate, eventType: o.eventType, venue: o.venue, guests: o.guests,
     client: o.clientName, phone: o.clientPhone, total: o.total, deposit: o.deposit, notes: o.notes, status: o.status,
+    source: o.source, sourceNote: o.sourceNote,
     createdAt: o.createdAt, paid, balance: o.total - paid,
     payments: payments.map((p) => ({ ...p, by: p.by ?? null })),
     items,
@@ -277,6 +324,8 @@ export async function getOrder(ctx: StudioCtx, id: string) {
       lastViewedAt: offer.lastViewedAt?.toISOString() ?? null,
       acceptedAt: offer.acceptedAt?.toISOString() ?? null,
     },
+    lead,
+    convertedAt: o.convertedAt?.toISOString() ?? null,
     crew: crew && { url: `${SITE_URL}${crewPath(crew.token)}`, doneAt: (crew.meta?.doneAt as string | undefined) ?? null },
     lastReminder: reminder,
   };
@@ -313,7 +362,7 @@ export async function lastReminder(ctx: StudioCtx, orderId: string): Promise<{ a
 /* ── edit ── */
 export async function patchOrder(ctx: StudioCtx, id: string, input: z.infer<typeof patchSchema>) {
   const before = await getOrder(ctx, id);
-  const map = { clientName: "client", clientPhone: "phone", eventDate: "date", eventType: "eventType", venue: "venue", guests: "guests", total: "total", deposit: "deposit", notes: "notes" } as const;
+  const map = { clientName: "client", clientPhone: "phone", eventDate: "date", eventType: "eventType", venue: "venue", guests: "guests", total: "total", deposit: "deposit", notes: "notes", source: "source", sourceNote: "sourceNote" } as const;
   const changed: Record<string, [unknown, unknown]> = {};
   for (const [k, v] of Object.entries(input) as [keyof typeof map, unknown][]) {
     if (v === undefined) continue;
@@ -329,7 +378,8 @@ export async function patchOrder(ctx: StudioCtx, id: string, input: z.infer<type
   if (deposit != null && deposit > total && (changed.deposit || changed.total))
     throw new HttpError(422, "validation", "Avans summadan oshmasin", { fields: { deposit: "Avans summadan oshmasin" } });
 
-  const warnings = changed.eventDate && before.status === "active" ? await dayWarnings(ctx.studio.id, ctx.studio.dailyCapacity, input.eventDate!, id) : [];
+  const takesDay = before.status === "active" || (before.status === "inquiry" && !before.lead?.lostAt && !!before.lead?.holdUntil && before.lead.holdUntil > new Date().toISOString());
+  const warnings = changed.eventDate && takesDay ? await dayWarnings(ctx.studio.id, ctx.studio.dailyCapacity, input.eventDate!, id) : [];
   await db.transaction(async (tx) => {
     await tx
       .update(schema.orders)
@@ -362,6 +412,7 @@ export async function setStatus(ctx: StudioCtx, id: string, to: OrderStatus) {
 export async function addPayment(ctx: StudioCtx, orderId: string, input: z.infer<typeof paymentSchema>) {
   const order = await getOrder(ctx, orderId);
   if (order.status === "cancelled") throw new HttpError(409, "order_cancelled", "Bekor qilingan buyurtmaga toʻlov qoʻshib boʻlmaydi");
+  if (order.status === "inquiry") throw new HttpError(409, "inquiry", "Soʻrovga toʻlov qoʻshilmaydi — «Avans olindi → buyurtma» bilan aylantiring");
   const paidOn = input.paidOn ?? todayISO();
   if (paidOn > todayISO()) throw new HttpError(422, "validation", "Toʻlov sanasi kelajakda boʻlmaydi", { fields: { paidOn: "Bugun yoki oldingi kun" } });
   await db.transaction(async (tx) => {
@@ -417,3 +468,69 @@ export async function orderEvents(ctx: StudioCtx, orderId: string) {
   return { events: rows.map((r) => ({ id: r.id, entity: r.entity, action: r.action, diff: r.diff, at: r.created_at, actor: r.actor })) };
 }
 
+
+/* ── Soʻrovlar: hold · lost · reopen · convert ── */
+async function openLead(ctx: StudioCtx, id: string) {
+  const o = await getOrder(ctx, id);
+  if (o.status !== "inquiry") throw new HttpError(409, "not_inquiry", "Bu soʻrov emas");
+  return o;
+}
+
+/* days 0 = release the date; otherwise hold it from now (extending replaces the old end) */
+export async function holdLead(ctx: StudioCtx, id: string, days: number) {
+  const o = await openLead(ctx, id);
+  if (o.lead?.lostAt) throw new HttpError(409, "lead_lost", "Yoʻqotilgan soʻrov uchun sanani ushlab boʻlmaydi");
+  const until = holdUntil(days);
+  const warnings = until ? await dayWarnings(ctx.studio.id, ctx.studio.dailyCapacity, o.date, id) : [];
+  await db.transaction(async (tx) => {
+    await tx.update(schema.orders).set({ holdUntil: until, updatedAt: new Date() }).where(and(eq(schema.orders.id, id), eq(schema.orders.studioId, ctx.studio.id)));
+    await audit(tx, { studioId: ctx.studio.id, actorId: ctx.user.id, entity: "order", entityId: id, action: "hold", diff: { days, until: until?.toISOString() ?? null } });
+  });
+  return { order: await getOrder(ctx, id), warnings };
+}
+
+export async function loseLead(ctx: StudioCtx, id: string, reason: string | null) {
+  const o = await openLead(ctx, id);
+  if (o.lead?.lostAt) return { order: o };
+  await db.transaction(async (tx) => {
+    await tx.update(schema.orders).set({ lostAt: new Date(), lostReason: reason, holdUntil: null, updatedAt: new Date() }).where(and(eq(schema.orders.id, id), eq(schema.orders.studioId, ctx.studio.id)));
+    // the client's offer link stops working with it
+    await tx.update(schema.orderLinks).set({ revokedAt: new Date() }).where(and(eq(schema.orderLinks.orderId, id), isNull(schema.orderLinks.revokedAt)));
+    await audit(tx, { studioId: ctx.studio.id, actorId: ctx.user.id, entity: "order", entityId: id, action: "lost", diff: { reason } });
+  });
+  return { order: await getOrder(ctx, id) };
+}
+
+export async function reopenLead(ctx: StudioCtx, id: string) {
+  const o = await openLead(ctx, id);
+  if (!o.lead?.lostAt) return { order: o };
+  await db.transaction(async (tx) => {
+    await tx.update(schema.orders).set({ lostAt: null, lostReason: null, updatedAt: new Date() }).where(and(eq(schema.orders.id, id), eq(schema.orders.studioId, ctx.studio.id)));
+    await audit(tx, { studioId: ctx.studio.id, actorId: ctx.user.id, entity: "order", entityId: id, action: "reopen" });
+  });
+  return { order: await getOrder(ctx, id) };
+}
+
+/* "Avans olindi → buyurtma": the lead becomes an active order; the avans (if any) is its first payment */
+export async function convertLead(ctx: StudioCtx, id: string, input: z.infer<typeof convertSchema>) {
+  const paidOn = input.paidOn ?? todayISO();
+  if (paidOn > todayISO()) throw new HttpError(422, "validation", "Toʻlov sanasi kelajakda boʻlmaydi", { fields: { paidOn: "Bugun yoki oldingi kun" } });
+  const before = await openLead(ctx, id);
+  if (before.lead?.lostAt) throw new HttpError(409, "lead_lost", "Avval soʻrovni qayta oching");
+  if (input.amount > before.total && before.total > 0) throw new HttpError(422, "validation", "Avans summadan oshmasin", { fields: { amount: "Avans summadan oshmasin" } });
+  const warnings = await dayWarnings(ctx.studio.id, ctx.studio.dailyCapacity, before.date, id);
+  await db.transaction(async (tx) => {
+    const [row] = await tx
+      .update(schema.orders)
+      .set({ status: "active", convertedAt: new Date(), holdUntil: null, updatedAt: new Date() })
+      .where(and(eq(schema.orders.id, id), eq(schema.orders.studioId, ctx.studio.id), eq(schema.orders.status, "inquiry"), isNull(schema.orders.lostAt)))
+      .returning({ id: schema.orders.id });
+    if (!row) throw new HttpError(409, "not_inquiry", "Soʻrov allaqachon buyurtmaga aylangan");
+    if (input.amount > 0) {
+      const [p] = await tx.insert(schema.orderPayments).values({ orderId: id, amount: input.amount, method: input.method, paidOn, note: "Avans", createdBy: ctx.user.id }).returning({ id: schema.orderPayments.id });
+      await audit(tx, { studioId: ctx.studio.id, actorId: ctx.user.id, entity: "payment", entityId: p.id, action: "create", diff: { orderId: id, amount: input.amount, method: input.method, paidOn } });
+    }
+    await audit(tx, { studioId: ctx.studio.id, actorId: ctx.user.id, entity: "order", entityId: id, action: "status", diff: { from: "inquiry", to: "active" } });
+  });
+  return { order: await getOrder(ctx, id), warnings };
+}
