@@ -2020,3 +2020,134 @@ describe("crew day-of sheet", () => {
     assert.equal((await pub(`/api/crew/${token}/check`, { key: "i:00000000-0000-0000-0000-000000000000", on: true })).status, 409);
   });
 });
+
+/* v1.1 · Soʻrovlar va sanani ushlash */
+describe("inquiries & date holds", () => {
+  const owner = new Client();
+  const stranger = new Client();
+  let studioId = "";
+  const today = new Date(Date.now() + 5 * 3600e3).toISOString().slice(0, 10);
+  const plus = (n: number) => new Date(Date.parse(`${today}T00:00:00Z`) + n * 86_400e3).toISOString().slice(0, 10);
+  const day = plus(40);
+  const lead = (over: Record<string, unknown> = {}) => ({
+    clientName: "Madina Karimova", clientPhone: "+998903451209", eventDate: day, eventType: "toy", venue: "Navroʻz", guests: 300, total: 0,
+    source: "tavsiya", sourceNote: "Dilnoza R.", inquiry: { holdDays: 3 }, ...over,
+  });
+
+  before(async () => {
+    await owner.devLogin(tgId(), "Owner");
+    studioId = (await owner.req("/api/panel/onboarding", { body: { name: "Lead Decor", category: "dekor", dailyCapacity: 1 } })).json.studio.id;
+    await stranger.devLogin(tgId(), "Stranger");
+    await stranger.req("/api/panel/onboarding", { body: { name: "Else", category: "dekor", dailyCapacity: 3 } });
+  });
+
+  test("create: a lead with a hold, no money; avans is refused on a lead", async () => {
+    const bad = await owner.req("/api/panel/orders", { body: lead({ total: 5_000_000, advance: { amount: 1_000_000 } }) });
+    assert.equal(bad.status, 422);
+    const r = await owner.req("/api/panel/orders", { body: lead() });
+    assert.equal(r.status, 201, JSON.stringify(r.json));
+    const o = r.json.order;
+    assert.equal(o.status, "inquiry");
+    assert.equal(o.source, "tavsiya");
+    assert.equal(o.sourceNote, "Dilnoza R.");
+    assert.ok(Date.parse(o.lead.holdUntil) > Date.now() + 2.9 * 86_400e3);
+    assert.equal(o.lead.freeSlots, 0); // capacity 1, this lead takes it
+    assert.equal((await owner.req(`/api/panel/orders/${o.id}/payments`, { body: { amount: 100, method: "cash" } })).status, 409);
+    assert.equal((await owner.req(`/api/panel/orders/${o.id}/status`, { body: { to: "done" } })).status, 409);
+    assert.equal((await owner.req(`/api/panel/orders/${o.id}/crew`, { body: {} })).status, 409);
+  });
+
+  test("a held date fills the day: warnings, calendar load, no money counted; a lead without a hold takes nothing", async () => {
+    const other = await owner.req("/api/panel/orders", { body: { clientName: "Bekzod Aliyev", clientPhone: "+998935041277", eventDate: day, eventType: "toy", total: 8_000_000 } });
+    assert.deepEqual(other.json.warnings, ["capacity_exceeded"]);
+    const cal = await owner.req(`/api/panel/calendar?month=${day.slice(0, 7)}`);
+    const d = cal.json.days.find((x: { date: string }) => x.date === day);
+    assert.equal(d.load, 2);
+    assert.equal(d.orders.filter((x: { hold?: boolean }) => x.hold).length, 1);
+    assert.equal(d.orders.find((x: { hold?: boolean }) => x.hold).balance, 0);
+    const free = await owner.req("/api/panel/orders", { body: lead({ eventDate: plus(41), clientPhone: "+998901112233", inquiry: { holdDays: 0 } }) });
+    assert.deepEqual(free.json.warnings, []);
+    assert.equal(free.json.order.lead.holdUntil, null);
+    await owner.req(`/api/panel/orders/${other.json.order.id}/status`, { body: { to: "cancelled" } });
+  });
+
+  test("lists: inquiries view with derived stage, counts, other views untouched", async () => {
+    const l = await owner.req("/api/panel/orders?view=inquiries");
+    assert.equal(l.status, 200);
+    assert.equal(l.json.counts.inquiries, 2);
+    assert.equal(l.json.counts.holds, 1);
+    assert.equal(l.json.counts.lost, 0);
+    const row = l.json.items.find((x: { eventDate: string; date: string }) => x.date === day);
+    assert.equal(row.status, "inquiry");
+    assert.equal(row.lead.source, "tavsiya");
+    assert.equal(row.lead.items, 0);
+    assert.equal(row.lead.offerAt, null);
+    const up = await owner.req("/api/panel/orders?view=upcoming");
+    assert.ok(!up.json.items.some((x: { status: string }) => x.status === "inquiry"));
+    assert.ok(!(await owner.req("/api/panel/orders?view=debt")).json.items.some((x: { status: string }) => x.status === "inquiry"));
+    assert.equal((await stranger.req("/api/panel/orders?view=inquiries")).json.counts.inquiries, 0);
+  });
+
+  test("hold: extend, release, refuse for strangers; offer link drives the stage", async () => {
+    const id = (await owner.req("/api/panel/orders?view=inquiries")).json.items.find((x: { date: string }) => x.date === day).id;
+    assert.equal((await stranger.req(`/api/panel/orders/${id}/hold`, { body: { days: 3 } })).status, 404);
+    assert.equal((await owner.req(`/api/panel/orders/${id}/hold`, { body: { days: 99 } })).status, 422);
+    const rel = await owner.req(`/api/panel/orders/${id}/hold`, { body: { days: 0 } });
+    assert.equal(rel.json.order.lead.holdUntil, null);
+    assert.equal(rel.json.order.lead.freeSlots, 0); // capacity 1 minus this lead itself
+    const ext = await owner.req(`/api/panel/orders/${id}/hold`, { body: { days: 7 } });
+    assert.ok(Date.parse(ext.json.order.lead.holdUntil) > Date.now() + 6.9 * 86_400e3);
+
+    await owner.req(`/api/panel/orders/${id}/items`, { body: { title: "Kirish arkasi", qty: 1, unitPrice: 4_500_000 } });
+    await owner.req(`/api/panel/orders/${id}`, { method: "PATCH", body: { deposit: 2_000_000 } });
+    await owner.req(`/api/panel/orders/${id}/offer`, { body: { lang: "uz" } });
+    const row = (await owner.req("/api/panel/orders?view=inquiries")).json.items.find((x: { id: string }) => x.id === id);
+    assert.ok(row.lead.offerAt);
+    assert.equal(row.lead.items, 1);
+    assert.equal(row.total, 4_500_000);
+    const { rows } = await pool.query("select action from studio_events where entity_id = $1 and action = 'hold'", [id]);
+    assert.equal(rows.length, 2);
+  });
+
+  test("lost closes the offer link and frees the date; reopen brings it back", async () => {
+    const id = (await owner.req("/api/panel/orders?view=inquiries")).json.items.find((x: { date: string }) => x.date === day).id;
+    const token = (await owner.req(`/api/panel/orders/${id}`)).json.order.offer.url.split("/").pop();
+    const r = await owner.req(`/api/panel/orders/${id}/lost`, { body: { reason: "Narx qimmat" } });
+    assert.equal(r.status, 200);
+    assert.ok(r.json.order.lead.lostAt);
+    assert.equal(r.json.order.lead.holdUntil, null);
+    assert.equal(r.json.order.offer, null);
+    assert.ok((await (await fetch(`${BASE}/taklif/${token}`)).text()).includes("Bu taklif endi amal qilmaydi"));
+    assert.equal((await owner.req(`/api/panel/orders/${id}/items`, { body: { title: "X", qty: 1, unitPrice: 1 } })).status, 409);
+    assert.equal((await owner.req(`/api/panel/orders/${id}/hold`, { body: { days: 3 } })).status, 409);
+    const lists = (await owner.req("/api/panel/orders?view=lost")).json;
+    assert.equal(lists.counts.lost, 1);
+    assert.equal(lists.items[0].lead.lostReason, "Narx qimmat");
+    const back = await owner.req(`/api/panel/orders/${id}/lost`, { method: "DELETE", body: {} });
+    assert.equal(back.json.order.lead.lostAt, null);
+    assert.equal((await owner.req("/api/panel/orders?view=inquiries")).json.counts.inquiries, 2);
+  });
+
+  test("convert: avans becomes the first payment, the lead becomes an active order — once", async () => {
+    const id = (await owner.req("/api/panel/orders?view=inquiries")).json.items.find((x: { date: string }) => x.date === day).id;
+    assert.equal((await owner.req(`/api/panel/orders/${id}/convert`, { body: { amount: 9_000_000 } })).status, 422); // > total
+    const r = await owner.req(`/api/panel/orders/${id}/convert`, { body: { amount: 2_000_000, method: "card" } });
+    assert.equal(r.status, 200, JSON.stringify(r.json));
+    assert.equal(r.json.order.status, "active");
+    assert.equal(r.json.order.paid, 2_000_000);
+    assert.equal(r.json.order.payments[0].note, "Avans");
+    assert.equal(r.json.order.lead, null);
+    assert.ok(r.json.order.convertedAt);
+    assert.equal((await owner.req(`/api/panel/orders/${id}/convert`, { body: { amount: 0 } })).status, 409);
+    const up = await owner.req("/api/panel/orders?view=upcoming");
+    assert.ok(up.json.items.some((x: { id: string }) => x.id === id));
+    const { rows } = await pool.query("select diff from studio_events where entity_id = $1 and action = 'status'", [id]);
+    assert.deepEqual(rows[0].diff, { from: "inquiry", to: "active" });
+    // the no-hold lead converts without money too
+    const other = (await owner.req("/api/panel/orders?view=inquiries")).json.items[0].id;
+    const z = await owner.req(`/api/panel/orders/${other}/convert`, { body: {} });
+    assert.equal(z.json.order.status, "active");
+    assert.equal(z.json.order.paid, 0);
+    assert.ok(studioId);
+  });
+});

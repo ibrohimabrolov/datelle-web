@@ -32,9 +32,10 @@ type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 /* Lock the order row (tenancy-checked) for the rest of the transaction */
 async function lockOrder(tx: Tx, ctx: StudioCtx, orderId: string) {
   if (!UUID_RE.test(orderId)) throw new HttpError(404, "not_found", "Buyurtma topilmadi");
-  const { rows } = await tx.execute<{ total: string; status: string }>(sql`
-    select total, status from orders where id = ${orderId} and studio_id = ${ctx.studio.id} for update`);
+  const { rows } = await tx.execute<{ total: string; status: string; lost_at: string | null }>(sql`
+    select total, status, lost_at from orders where id = ${orderId} and studio_id = ${ctx.studio.id} for update`);
   if (!rows[0]) throw new HttpError(404, "not_found", "Buyurtma topilmadi");
+  if (rows[0].lost_at) throw new HttpError(409, "lead_lost", "Yoʻqotilgan soʻrovning smetasini oʻzgartirib boʻlmaydi");
   if (rows[0].status === "cancelled") throw new HttpError(409, "order_cancelled", "Bekor qilingan buyurtmaning smetasini oʻzgartirib boʻlmaydi");
   return Number(rows[0].total);
 }
@@ -148,6 +149,7 @@ async function revokeLink(ctx: StudioCtx, orderId: string, kind: "offer" | "crew
 async function openOrder(ctx: StudioCtx, orderId: string, what: string) {
   const order = await getOrder(ctx, orderId);
   if (order.status === "cancelled") throw new HttpError(409, "order_cancelled", `Bekor qilingan buyurtmaga ${what} yaratib boʻlmaydi`);
+  if (order.lead?.lostAt) throw new HttpError(409, "lead_lost", `Yoʻqotilgan soʻrovga ${what} yaratib boʻlmaydi`);
   return order;
 }
 
@@ -159,7 +161,8 @@ export async function ensureOffer(ctx: StudioCtx, orderId: string, lang: "uz" | 
 export const revokeOffer = (ctx: StudioCtx, orderId: string) => revokeLink(ctx, orderId, "offer");
 
 export async function ensureCrew(ctx: StudioCtx, orderId: string) {
-  await openOrder(ctx, orderId, "ekipaj varagʻi");
+  const order = await openOrder(ctx, orderId, "ekipaj varagʻi");
+  if (order.status === "inquiry") throw new HttpError(409, "inquiry", "Ekipaj varagʻi buyurtma uchun — avval soʻrovni buyurtmaga aylantiring");
   await ensureLink(ctx.studio.id, orderId, "crew", { createdBy: ctx.user.id });
   return { order: await getOrder(ctx, orderId) };
 }

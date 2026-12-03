@@ -6,6 +6,7 @@ import { api, ApiError } from "@/lib/api";
 import { isISODate, MONTHS, WD_FULL, weekdayIdx } from "@/lib/dates";
 import { eventLabel } from "@/lib/studio/calendar";
 import { groupThousands, isOverdue, ORDER_VIEWS, weekGroup, type OrderView } from "@/lib/studio/orders";
+import { holdState, leadStage } from "@/lib/studio/leads";
 import { Button } from "../Button";
 import { fetchList, listCache, useDataVersion, type OrderList, type OrderRow } from "../data";
 import { StudioIcon } from "../icons";
@@ -21,7 +22,8 @@ import { SettingsLink } from "../Shell";
 import { cap1 } from "@/lib/text";
 
 const BASE = "/panel/buyurtmalar";
-const VIEW_LABEL: Record<OrderView, string> = { upcoming: "Kelgusi", debt: "Qoldiq bor", past: "Oʻtgan", cancelled: "Bekor qilingan" };
+const VIEW_LABEL: Record<OrderView, string> = { inquiries: "Soʻrovlar", upcoming: "Kelgusi", debt: "Qoldiq bor", past: "Oʻtgan", cancelled: "Bekor qilingan", lost: "Yoʻqotilgan" };
+const TABS = ORDER_VIEWS.filter((v) => v !== "lost"); // "Yoʻqotilgan" opens from the inquiries toolbar
 const monthName = (iso: string) => MONTHS[Number(iso.slice(5, 7)) - 1];
 const fmtPhone = (p: string) => p.replace(/^(\+998)(\d{2})(\d{3})(\d{2})(\d{2})$/, "$1 $2 $3 $4 $5");
 const dayMonth = (iso: string) => `${Number(iso.slice(8, 10))}-${MONTHS[Number(iso.slice(5, 7)) - 1]}`;
@@ -51,6 +53,8 @@ export function OrdersScreen() {
   const draftId = isNew ? params.get("qoralama") : null;
   const draft = useDraft(draftId, () => setToast({ id: Date.now(), text: "Qoralama topilmadi yoki allaqachon saqlangan" }));
   const openId = !isNew && routeId ? routeId : null;
+  const leads = view === "inquiries" || view === "lost";
+  const leadForm = isNew && params.get("turi") === "sorov";
 
   const qs = useMemo(() => {
     const s = new URLSearchParams({ view, page: String(page), sort, per: String(per) });
@@ -119,6 +123,12 @@ export function OrdersScreen() {
     s.delete("sana");
     return s.toString();
   };
+  const newHref = (lead: boolean) => {
+    const s = new URLSearchParams(listParams());
+    if (lead) s.set("turi", "sorov");
+    const str = s.toString();
+    return `${BASE}/yangi${str ? `?${str}` : ""}`;
+  };
   const open = (id: string) => router.push(`${BASE}/${id}${listParams() ? `?${listParams()}` : ""}`, { scroll: false });
   const closeLayer = () => router.push(`${BASE}${listParams() ? `?${listParams()}` : ""}`, { scroll: false });
 
@@ -165,7 +175,7 @@ export function OrdersScreen() {
       <header className="ds-list-head" data-wide>
         <div>
           <span className="ds-caps ds-tertiary ds-mobile-only" aria-live="polite">
-            {data ? `${data.counts.active} ta faol · ${data.counts.debt} ta qoldiq` : " "}
+            {data ? (leads ? `${data.counts.inquiries} ta ochiq · ${data.counts.holds} ta sana ushlangan` : `${data.counts.active} ta faol · ${data.counts.debt} ta qoldiq`) : " "}
           </span>
           <h1 className="ds-h1">Buyurtmalar</h1>
         </div>
@@ -183,9 +193,9 @@ export function OrdersScreen() {
           <button className="ds-iconbtn ds-mobile-only" data-style="secondary" aria-label="Qidirish" aria-expanded={searchOpen} onClick={() => setSearchOpen((o) => !o)}>
             <StudioIcon name="search" />
           </button>
-          <button className="ds-btn ds-desktop-only" data-style="primary" disabled={Boolean(cur.error && !data)} onClick={() => router.push(`${BASE}/yangi${listParams() ? `?${listParams()}` : ""}`)}>
+          <button className="ds-btn ds-desktop-only" data-style="primary" disabled={Boolean(cur.error && !data)} onClick={() => router.push(newHref(leads))}>
             <StudioIcon name="plus" />
-            <span>Buyurtma qoʻshish</span>
+            <span>{leads ? "Soʻrov qoʻshish" : "Buyurtma qoʻshish"}</span>
           </button>
         </div>
       </header>
@@ -222,10 +232,11 @@ export function OrdersScreen() {
         <div className="ds-list-tools">
           {/* Tabs: the count sits on the active tab only (Figma "Kelgusi · 24"), mobile too */}
           <div className="ds-segment" role="tablist" aria-label="Buyurtmalar boʻlimi">
-            {ORDER_VIEWS.map((v) => (
-              <button key={v} role="tab" aria-selected={view === v} onClick={() => nav({ view: v === "upcoming" ? null : v, page: null, sort: null, dir: null })}>
+            {TABS.map((v) => (
+              <button key={v} role="tab" aria-selected={view === v || (v === "inquiries" && view === "lost")} onClick={() => nav({ view: v === "upcoming" ? null : v, page: null, sort: null, dir: null })}>
                 {VIEW_LABEL[v]}
-                {data && view === v && (
+                {/* open leads always show their count — they wait for an answer */}
+                {data && (view === v || (v === "inquiries" && data.counts.inquiries > 0)) && (
                   <span className="ds-count">
                     <span className="ds-desktop-only"> · </span>
                     <span className="ds-mobile-only"> </span>
@@ -235,6 +246,11 @@ export function OrdersScreen() {
               </button>
             ))}
           </div>
+          {leads && data && (data.counts.lost > 0 || view === "lost") && (
+            <button type="button" className="ds-btn ds-list-aside ds-desktop-only" data-style="ghost" onClick={() => nav({ view: view === "lost" ? "inquiries" : "lost", page: null })}>
+              <span>{view === "lost" ? "Ochiq soʻrovlar" : `Yoʻqotilgan · ${data.counts.lost}`}</span>
+            </button>
+          )}
           <div className="ds-desktop-only">
             <Menu
               label="Oy boʻyicha"
@@ -261,7 +277,7 @@ export function OrdersScreen() {
         <Empty
           view={view}
           q={q}
-          onNew={() => router.push(`${BASE}/yangi`)}
+          onNew={() => router.push(newHref(leads))}
           onClear={clearSearch}
         />
       ) : (
@@ -281,11 +297,17 @@ export function OrdersScreen() {
                   <th scope="col" className="c-client">Mijoz</th>
                   <th scope="col" className="c-place">Joy va tadbir</th>
                   <th scope="col" className="c-sum" data-num aria-sort={ariaSort("total")}>
-                    <SortBtn label="Summa" active={sort === "total"} asc={ariaSort("total") === "ascending"} onClick={() => sortBy("total")} />
+                    <SortBtn label={leads ? "Taklif" : "Summa"} active={sort === "total"} asc={ariaSort("total") === "ascending"} onClick={() => sortBy("total")} />
                   </th>
-                  <th scope="col" className="c-due" data-num aria-sort={ariaSort("balance")}>
-                    <SortBtn label="Qoldiq" active={sort === "balance"} asc={ariaSort("balance") === "ascending"} onClick={() => sortBy("balance")} />
-                  </th>
+                  {leads ? (
+                    <th scope="col" className="c-due" data-num>
+                      {view === "lost" ? "Sabab" : "Bosqich"}
+                    </th>
+                  ) : (
+                    <th scope="col" className="c-due" data-num aria-sort={ariaSort("balance")}>
+                      <SortBtn label="Qoldiq" active={sort === "balance"} asc={ariaSort("balance") === "ascending"} onClick={() => sortBy("balance")} />
+                    </th>
+                  )}
                 </tr>
               </thead>
               <tbody>
@@ -332,11 +354,17 @@ export function OrdersScreen() {
                           {o.venue && <span className="ds-cell-sub">{eventLabel(o.eventType)}</span>}
                         </td>
                         <td className="c-sum" data-num>
-                          {groupThousands(o.total)}
+                          {o.lead ? leadSum(o) : groupThousands(o.total)}
                         </td>
-                        <td className="c-due" data-num data-paid={o.balance <= 0 || undefined} data-overdue={isOverdue(o.date, o.balance, data.today) || undefined}>
-                          {o.balance > 0 ? groupThousands(o.balance) : o.balance < 0 ? `+${groupThousands(-o.balance)}` : "Toʻlangan"}
-                        </td>
+                        {o.lead ? (
+                          <td className="c-due" data-num>
+                            <LeadStage row={o} lost={view === "lost"} />
+                          </td>
+                        ) : (
+                          <td className="c-due" data-num data-paid={o.balance <= 0 || undefined} data-overdue={isOverdue(o.date, o.balance, data.today) || undefined}>
+                            {o.balance > 0 ? groupThousands(o.balance) : o.balance < 0 ? `+${groupThousands(-o.balance)}` : "Toʻlangan"}
+                          </td>
+                        )}
                       </tr>
                     ))
                   : Array.from({ length: 6 }, (_, i) => (
@@ -393,11 +421,16 @@ export function OrdersScreen() {
                       {g.title} · {g.items.length}
                     </h2>
                     {g.items.map((o) => (
-                      <OrderCard key={o.id} order={o} today={data.today} onOpen={() => open(o.id)} />
+                      <OrderCard key={o.id} order={o} today={data.today} onOpen={() => open(o.id)} stage={o.lead ? <LeadStage row={o} lost={view === "lost"} /> : undefined} />
                     ))}
                   </section>
                 ))
               : Array.from({ length: 4 }, (_, i) => <span key={i} className="ds-skeleton" style={{ height: 80, borderRadius: "var(--ds-radius-xl)" }} />)}
+            {leads && data && (data.counts.lost > 0 || view === "lost") && (
+              <Button variant="ghost" onClick={() => nav({ view: view === "lost" ? "inquiries" : "lost", page: null })}>
+                {view === "lost" ? "Ochiq soʻrovlar" : `Yoʻqotilgan soʻrovlar · ${data.counts.lost}`}
+              </Button>
+            )}
             {data && moreLeft > 0 && (
               <Button
                 variant="secondary"
@@ -417,7 +450,7 @@ export function OrdersScreen() {
         </>
       )}
 
-      <button className="ds-fab" aria-label="Buyurtma qoʻshish" onClick={() => router.push(`${BASE}/yangi`)}>
+      <button className="ds-fab" aria-label={leads ? "Soʻrov qoʻshish" : "Buyurtma qoʻshish"} onClick={() => router.push(newHref(leads))}>
         <StudioIcon name="plus" size={24} />
       </button>
 
@@ -425,10 +458,11 @@ export function OrdersScreen() {
         <OrderForm
           date={newDate && isISODate(newDate) ? newDate : undefined}
           prefill={draft.state === "ready" ? draft.prefill : undefined}
+          lead={leadForm}
           onClose={closeLayer}
           onSaved={(r) => {
             router.replace(`${BASE}/${r.order.id}`, { scroll: false });
-            setToast({ id: Date.now(), text: r.warnings.includes("capacity_exceeded") ? "Saqlandi · bu kunda sigʻim toʻlgan" : r.warnings.includes("day_blocked") ? "Saqlandi · bu kun yopiq edi" : "Buyurtma saqlandi" });
+            setToast({ id: Date.now(), text: r.warnings.includes("capacity_exceeded") ? "Saqlandi · bu kunda sigʻim toʻlgan" : r.warnings.includes("day_blocked") ? "Saqlandi · bu kun yopiq edi" : leadForm ? "Soʻrov saqlandi" : "Buyurtma saqlandi" });
           }}
         />
       )}
@@ -492,6 +526,18 @@ function Empty({ view, q, onNew, onClear }: { view: OrderView; q: string; onNew(
         Ism yoki telefonni tekshiring
       </StateBlock>
     );
+  if (view === "inquiries")
+    return (
+      <StateBlock art="kalendar" title="Ochiq soʻrov yoʻq" action={{ label: "Soʻrov qoʻshish", icon: <StudioIcon name="plus" />, onClick: onNew, primary: true }}>
+        Mijoz yozdi, lekin hali avans bermadimi? Soʻrov qilib yozing — sanani bir necha kunga ushlab, taklif yuborasiz.
+      </StateBlock>
+    );
+  if (view === "lost")
+    return (
+      <StateBlock art="topilmadi" title="Yoʻqotilgan soʻrov yoʻq">
+        «Yoʻqotildi» deb belgilangan soʻrovlar sababi bilan shu yerda saqlanadi.
+      </StateBlock>
+    );
   if (view === "debt")
     return (
       <StateBlock art="tolangan" title="Hamma toʻlangan">
@@ -540,4 +586,32 @@ function useDraft(id: string | null, onGone: () => void): DraftState {
   }, [id]);
   if (!id) return { state: "none" };
   return res?.id === id ? res.r : { state: "loading" };
+}
+
+/* Taklif column: "≈" while the sum is a rough figure (no smeta lines yet), "—" when there's none */
+const leadSum = (o: OrderRow) => (o.total <= 0 ? "—" : `${o.lead!.items ? "" : "≈ "}${groupThousands(o.total)}`);
+
+/* Bosqich: derived stage + the hold under it (Figma B1); for lost leads — the reason */
+function LeadStage({ row, lost }: { row: OrderRow; lost: boolean }) {
+  const l = row.lead!;
+  if (lost)
+    return (
+      <span className="ds-stage" data-tone="neutral">
+        {l.lostReason ?? "Sabab yoʻq"}
+      </span>
+    );
+  const stage = leadStage(l);
+  const hold = holdState(l.holdUntil);
+  return (
+    <span className="ds-stage-cell">
+      <span className="ds-stage" data-tone={stage.tone}>
+        {stage.label}
+      </span>
+      {hold && (
+        <span className="ds-stage-sub" data-tone={hold.tone}>
+          {hold.label}
+        </span>
+      )}
+    </span>
+  );
 }

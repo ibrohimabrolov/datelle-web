@@ -129,7 +129,7 @@ export async function expenseOverview(ctx: StudioCtx, input: z.infer<typeof mont
              coalesce(sum(e.amount), 0) as exp, count(e.id) as n
       from orders o
       left join expenses e on e.order_id = o.id and e.deleted_at is null
-      where o.studio_id = ${studioId} and o.status <> 'cancelled' and o.event_date between ${from} and ${to}
+      where o.studio_id = ${studioId} and o.status in ('active', 'done') and o.event_date between ${from} and ${to}
       group by o.id
       order by o.event_date desc, o.created_at desc`),
     db.execute<{ any: boolean }>(sql`select exists(select 1 from expenses e where ${liveExp}) as any`),
@@ -188,7 +188,7 @@ export async function expenseOptions(ctx: StudioCtx) {
   const [orders, members] = await Promise.all([
     db.execute<{ id: string; client: string; venue: string | null; event_date: string }>(sql`
       select o.id, o.client_name as client, o.venue, o.event_date::text from orders o
-      where o.studio_id = ${ctx.studio.id} and o.status <> 'cancelled'
+      where o.studio_id = ${ctx.studio.id} and o.status in ('active', 'done')
         and o.event_date between ${addDays(today, -92)} and ${addDays(today, 92)}
       order by abs(o.event_date - ${today}::date), o.event_date desc
       limit 100`),

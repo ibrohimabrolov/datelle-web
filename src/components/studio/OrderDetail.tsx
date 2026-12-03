@@ -11,6 +11,7 @@ import { dataChanged, useDataVersion, type OrderFull } from "./data";
 import { DateInput, Field, MoneyInput } from "./Fields";
 import { StudioIcon } from "./icons";
 import { CrewDialog } from "./CrewLink";
+import { LeadPanel } from "./Lead";
 import { ConfirmDialog, Menu, Modal } from "./Modal";
 import { OrderForm } from "./OrderForm";
 import { OrderHead } from "./OrderHead";
@@ -110,6 +111,8 @@ export function OrderDetail({ id, onClose, toast }: { id: string; onClose(): voi
 
   if (layer === "history") return <History order={order} onBack={() => setLayer(null)} onClose={onClose} />;
   if (layer === "smeta") return <SmetaLayer order={order} onOrder={setOrder} onBack={() => setLayer(null)} onClose={onClose} toast={toast} />;
+  if (order.status === "inquiry")
+    return <LeadPanel order={order} onOrder={setOrder} onClose={onClose} onEdit={() => setLayer("edit")} onHistory={() => setLayer("history")} onSmeta={() => setLayer("smeta")} toast={toast} />;
 
   return (
     <Overlay title="Buyurtma" onClose={onClose} actions={<Menu label="Amallar" items={menu} />}>
@@ -444,10 +447,13 @@ function describe(e: Ev): { verb: string; detail?: string } {
     const detail = `${som(d.amount)} · ${methodLabel(String(d.method ?? "")).toLowerCase()}`;
     return e.action === "delete" ? { verb: "toʻlovni oʻchirdi", detail } : { verb: "toʻlov qoʻshdi", detail };
   }
+  if (e.action === "hold") return d.days ? { verb: "sanani ushladi", detail: `${d.days} kunga` } : { verb: "sanani boʻshatdi" };
+  if (e.action === "lost") return { verb: "soʻrovni yoʻqotilgan deb belgiladi", detail: d.reason ? String(d.reason) : undefined };
+  if (e.action === "reopen") return { verb: "soʻrovni qayta ochdi" };
   if (e.action === "create") {
     const adv = (d.advance as { amount?: number } | null)?.amount;
     const parts = [d.eventType ? eventLabel(String(d.eventType)) : null, d.venue ? String(d.venue) : null, adv ? `avans ${som(adv)}` : null, d.source === "telegram" ? "Telegram yozishmasidan" : null];
-    return { verb: "buyurtma yaratdi", detail: parts.filter(Boolean).join(" · ") || undefined };
+    return { verb: d.inquiry ? "soʻrov yaratdi" : "buyurtma yaratdi", detail: parts.filter(Boolean).join(" · ") || undefined };
   }
   if (e.action === "remind") return { verb: "qoldiqni eslatdi", detail: `${som(d.balance)} · ${d.channel === "sms" ? "SMS" : d.channel === "copy" ? "nusxa" : "Telegram"}` };
   if (e.action === "items") {
@@ -465,7 +471,7 @@ function describe(e: Ev): { verb: string; detail?: string } {
         : { verb: "taklif havolasini yaratdi", detail: d.lang === "ru" ? "ruscha" : "oʻzbekcha" };
   if (e.action === "smeta") return { verb: "smeta yubordi", detail: d.lang === "ru" ? "ruscha" : "oʻzbekcha" };
   if (e.action === "status")
-    return { verb: d.to === "done" ? "bajarildi deb belgiladi" : d.to === "cancelled" ? "buyurtmani bekor qildi" : d.from === "cancelled" ? "buyurtmani tikladi" : "faolga qaytardi" };
+    return { verb: d.from === "inquiry" ? "soʻrovni buyurtmaga aylantirdi" : d.to === "done" ? "bajarildi deb belgiladi" : d.to === "cancelled" ? "buyurtmani bekor qildi" : d.from === "cancelled" ? "buyurtmani tikladi" : "faolga qaytardi" };
   if (e.action === "update") {
     const keys = Object.keys(d);
     if (keys.length === 1) {

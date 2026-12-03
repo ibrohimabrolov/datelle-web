@@ -57,7 +57,7 @@ export async function scheduleWeek(ctx: StudioCtx, input: z.infer<typeof weekQue
       .orderBy(schema.staff.createdAt),
     db.execute<{ id: string; client: string; venue: string | null; event_type: string; event_date: string }>(sql`
       select o.id, o.client_name as client, o.venue, o.event_type, o.event_date::text from orders o
-      where o.studio_id = ${studioId} and o.status <> 'cancelled' and o.event_date between ${monday} and ${sunday}
+      where o.studio_id = ${studioId} and o.status in ('active', 'done') and o.event_date between ${monday} and ${sunday}
       order by o.event_date, o.created_at`),
     // one day either side so overnight jobs and clashes across the week edge are visible
     db.execute<{ id: string; order_id: string | null; kind: string; day: string; starts_at: string; ends_at: string | null; place: string | null; note: string | null; event_type: string | null; client: string | null; staff_ids: string[] | null }>(sql`

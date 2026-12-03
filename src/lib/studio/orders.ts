@@ -1,12 +1,14 @@
 /* Floreal orders — pure rules shared by API, UI and tests (Tech §2, §5). */
 import { addDays, diffDays, weekdayIdx } from "../dates";
 
-export type OrderStatus = "active" | "done" | "cancelled";
-export const ORDER_VIEWS = ["upcoming", "debt", "past", "cancelled"] as const;
+export type OrderStatus = "active" | "done" | "cancelled" | "inquiry";
+/* "inquiries" = open leads (Soʻrovlar), "lost" = leads marked Yoʻqotildi — reached from the inquiries view */
+export const ORDER_VIEWS = ["inquiries", "upcoming", "debt", "past", "cancelled", "lost"] as const;
 export type OrderView = (typeof ORDER_VIEWS)[number];
 
 /* active → done | cancelled; done → active (marked by mistake); cancelled → active (restore) */
-const NEXT: Record<OrderStatus, OrderStatus[]> = { active: ["done", "cancelled"], done: ["active"], cancelled: ["active"] };
+/* inquiry leaves only through its own doors: convert (avans olindi) or Yoʻqotildi — never via setStatus */
+const NEXT: Record<OrderStatus, OrderStatus[]> = { active: ["done", "cancelled"], done: ["active"], cancelled: ["active"], inquiry: [] };
 export const canTransition = (from: OrderStatus, to: OrderStatus) => NEXT[from].includes(to);
 
 
@@ -20,7 +22,7 @@ export const PAYMENT_METHODS = [
 ] as const;
 export const methodLabel = (m: string) => PAYMENT_METHODS.find((x) => x.value === m)?.label ?? m;
 
-export const STATUS_LABEL: Record<OrderStatus, string> = { active: "Faol", done: "Bajarildi", cancelled: "Bekor qilingan" };
+export const STATUS_LABEL: Record<OrderStatus, string> = { active: "Faol", done: "Bajarildi", cancelled: "Bekor qilingan", inquiry: "Soʻrov" };
 
 /* Mobile list grouping (Figma S4): "Shu hafta", "Keyingi hafta", then by month */
 export function weekGroup(date: string, today: string, monthName: (iso: string) => string) {

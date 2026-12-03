@@ -41,7 +41,7 @@ export async function adminStudios() {
     select s.id, s.name, s.category, s.plan, s.trial_ends_at::text, s.created_at,
            u.name as owner_name, u.telegram_username as owner_username,
            (select count(*)::int from studio_members m where m.studio_id = s.id) as members,
-           (select count(*)::int from orders o where o.studio_id = s.id and o.status <> 'cancelled') as orders,
+           (select count(*)::int from orders o where o.studio_id = s.id and o.status in ('active', 'done')) as orders,
            (select max(e.created_at) from studio_events e where e.studio_id = s.id) as last_activity,
            (select max(p.period_to)::text from subscription_payments p where p.studio_id = s.id and p.voided_at is null) as paid_until,
            (select coalesce(sum(p.amount), 0) from subscription_payments p where p.studio_id = s.id and p.voided_at is null) as total_paid

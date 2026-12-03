@@ -412,9 +412,9 @@ function DayCell({ day, capacity, today, selected, tabbable, loading, onOpen }: 
       ) : (
         <>
           {shown.map((o, i) => (
-            <span className="ds-chip" key={o.id} data-more={i === 1 && more > 0 ? true : undefined}>
+            <span className="ds-chip" key={o.id} data-more={i === 1 && more > 0 ? true : undefined} data-hold={o.hold || undefined} title={o.hold ? "Soʻrov · sana ushlangan" : undefined}>
               {o.client.split(/\s+/)[0]}
-              {o.venue && <span className="ds-chip-sub"> · {o.venue}</span>}
+              {o.hold ? <span className="ds-chip-sub"> · ushlangan</span> : o.venue && <span className="ds-chip-sub"> · {o.venue}</span>}
             </span>
           ))}
           {more > 0 && <span className="ds-chip ds-more">+{more}</span>}
@@ -580,7 +580,11 @@ function DayPanel({
       {day.orders.length > 0 ? (
         <section className="ds-stack" aria-labelledby="day-orders" style={{ gap: "var(--ds-space-12)" }}>
           <h3 id="day-orders" className="ds-caps ds-tertiary">
-            {day.orders.length} ta buyurtma
+            {(() => {
+              const holds = day.orders.filter((o) => o.hold).length;
+              const real = day.orders.length - holds;
+              return [real ? `${real} ta buyurtma` : null, holds ? `${holds} ta ushlangan sana` : null].filter(Boolean).join(" · ");
+            })()}
           </h3>
           {day.orders.map((o) => (
             <OrderCard key={o.id} order={{ ...o, date: day.date }} today={today} onOpen={() => onOpenOrder(o.id)} />

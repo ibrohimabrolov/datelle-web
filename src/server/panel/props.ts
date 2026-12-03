@@ -50,7 +50,7 @@ async function liveBookings(studioId: string, extra = sql``) {
     from prop_bookings b
     join orders o on o.id = b.order_id
     join props p on p.id = b.prop_id and p.deleted_at is null
-    where b.studio_id = ${studioId} and o.status <> 'cancelled' ${extra}
+    where b.studio_id = ${studioId} and o.status in ('active', 'done') ${extra}
     order by o.event_date, o.created_at`);
   return rows;
 }
@@ -279,6 +279,7 @@ export async function bookProp(ctx: StudioCtx, id: string, input: z.infer<typeof
     .where(and(eq(schema.orders.id, input.orderId), eq(schema.orders.studioId, ctx.studio.id)));
   if (!order) throw new HttpError(422, "validation", "Tadbir topilmadi", { fields: { orderId: "Tadbir topilmadi" } });
   if (order.status === "cancelled") throw new HttpError(409, "order_cancelled", "Bekor qilingan buyurtmaga biriktirib boʻlmaydi");
+  if (order.status === "inquiry") throw new HttpError(409, "inquiry", "Rekvizit buyurtmaga biriktiriladi — avval soʻrovni buyurtmaga aylantiring");
   if (input.qty > prop.total) throw new HttpError(422, "validation", "Soni juda koʻp", { fields: { qty: `Jami ${prop.total} ta bor` } });
   const [existing] = await db.select().from(schema.propBookings).where(and(eq(schema.propBookings.propId, id), eq(schema.propBookings.orderId, input.orderId)));
   const accounted = existing ? existing.back + existing.broken + existing.lost : 0;

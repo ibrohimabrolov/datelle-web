@@ -5,6 +5,7 @@ import { api, ApiError } from "@/lib/api";
 import { addDays, todayISO } from "@/lib/dates";
 import { freeSlots, STUDIO_EVENTS } from "@/lib/studio/calendar";
 import { groupThousands } from "@/lib/studio/orders";
+import { HOLD_DAYS, INQUIRY_SOURCES } from "@/lib/studio/leads";
 import { FIELD_LABEL, looksLikeOrder, missingKeyFields, parseOrder, type ParsedOrder } from "@/lib/studio/parseOrder";
 import { Button } from "./Button";
 import { dataChanged, fetchMonth, monthCache, monthKey, type OrderFull } from "./data";
@@ -19,7 +20,10 @@ import { useStudio } from "./PanelProvider";
 
 const CHIP_EVENTS = ["toy", "qiz-uzatar", "tugilgan-kun", "boshqa"];
 
-type Form = { clientName: string; clientPhone: string; eventDate: string; eventType: string; guests: string; venue: string; notes: string; total: number | null; advance: number | null };
+type Form = {
+  clientName: string; clientPhone: string; eventDate: string; eventType: string; guests: string; venue: string; notes: string; total: number | null; advance: number | null;
+  source: string | null; sourceNote: string; holdDays: number;
+};
 
 export type SavedOrder = { order: OrderFull; warnings: string[] };
 
@@ -48,17 +52,21 @@ export function OrderForm({
   initial,
   date,
   prefill,
+  lead: leadMode,
   onClose,
   onSaved,
 }: {
   initial?: OrderFull;
   date?: string;
   prefill?: Prefill;
+  lead?: boolean; // a new Soʻrov instead of an order
+
   onClose(): void;
   onSaved(r: SavedOrder): void;
 }) {
   const ctx = useStudio();
   const edit = Boolean(initial);
+  const lead = edit ? initial!.status === "inquiry" : Boolean(leadMode);
   const blank: Form = useMemo(
     () => ({
       clientName: initial?.client ?? "",
@@ -70,8 +78,11 @@ export function OrderForm({
       notes: initial?.notes ?? "",
       total: initial?.total ?? null,
       advance: null,
+      source: initial?.source ?? (prefill ? "telegram" : null),
+      sourceNote: initial?.sourceNote ?? "",
+      holdDays: 3,
     }),
-    [initial, date],
+    [initial, date, prefill],
   );
   // a bot draft is the starting point (closing without saving loses nothing — the draft stays in Telegram)
   const start = useMemo(() => (prefill ? applyParsed(blank, blank, prefill.parsed) : blank), [blank, prefill]);
@@ -134,8 +145,11 @@ export function OrderForm({
       venue: f.venue,
       guests: f.guests ? Number(f.guests) : null,
       notes: f.notes,
-      total: f.total ?? undefined,
-      ...(!edit && f.advance ? { advance: { amount: f.advance, method: "cash" } } : {}),
+      total: f.total ?? (lead ? 0 : undefined),
+      source: f.source,
+      sourceNote: f.sourceNote,
+      ...(!edit && !lead && f.advance ? { advance: { amount: f.advance, method: "cash" } } : {}),
+      ...(!edit && lead ? { inquiry: { holdDays: f.holdDays } } : {}),
       ...(!edit && prefill?.draftId ? { draftId: prefill.draftId } : {}),
     };
     try {
@@ -165,8 +179,8 @@ export function OrderForm({
   }
 
   return (
-    <Overlay title={edit ? "Tahrirlash" : "Yangi buyurtma"} onClose={close}>
-      <h2 className="ds-h2 ds-mobile-only">{edit ? "Tahrirlash" : "Yangi buyurtma"}</h2>
+    <Overlay title={edit ? "Tahrirlash" : lead ? "Yangi soʻrov" : "Yangi buyurtma"} onClose={close}>
+      <h2 className="ds-h2 ds-mobile-only">{edit ? "Tahrirlash" : lead ? "Yangi soʻrov" : "Yangi buyurtma"}</h2>
       <form
         className="ds-form"
         noValidate
@@ -268,21 +282,56 @@ export function OrderForm({
           </Field>
         </section>
 
+        {lead && (
+          <section aria-labelledby="f-lead">
+            <h3 id="f-lead" className="ds-caps ds-tertiary">
+              Soʻrov
+            </h3>
+            <div className="ds-chips" role="radiogroup" aria-label="Qayerdan keldi">
+              {INQUIRY_SOURCES.map((src) => (
+                <button key={src.value} type="button" role="radio" className="ds-chip-btn" aria-checked={f.source === src.value} onClick={() => set("source", f.source === src.value ? null : src.value)}>
+                  {src.label}
+                </button>
+              ))}
+            </div>
+            {f.source && (
+              <Field label={f.source === "tavsiya" ? "Kim tavsiya qildi · ixtiyoriy" : "Izoh · ixtiyoriy"} error={errors.sourceNote}>
+                {(a) => <input {...a} className="ds-input" value={f.sourceNote} onChange={(e) => set("sourceNote", e.target.value)} maxLength={80} placeholder={f.source === "tavsiya" ? "Masalan, Dilnoza R." : "Masalan, reklama posti"} />}
+              </Field>
+            )}
+            {!edit && (
+              <div className="ds-field">
+                <span className="ds-label ds-secondary" id="f-hold">
+                  Sanani ushlash
+                </span>
+                <div className="ds-segment" role="radiogroup" aria-labelledby="f-hold" style={{ alignSelf: "flex-start" }}>
+                  {[0, ...HOLD_DAYS].map((d) => (
+                    <button key={d} type="button" role="radio" aria-checked={f.holdDays === d} onClick={() => set("holdDays", d)}>
+                      {d ? `${d} kun` : "Yoʻq"}
+                    </button>
+                  ))}
+                </div>
+                <p className="ds-helper">{f.holdDays ? "Bu kunlarda sana shu mijozga band koʻrinadi — boshqasiga va’da bermaysiz." : "Sana band qilinmaydi — faqat roʻyxatda turadi."}</p>
+              </div>
+            )}
+          </section>
+        )}
+
         <section aria-labelledby="f-money">
           <h3 id="f-money" className="ds-caps ds-tertiary">
             Pul
           </h3>
-          <div className={edit ? undefined : "ds-pair"}>
-            <Field label="Summa" error={errors.total} hint={fromSmeta ? `Smetadagi ${initial!.items.length} ta pozitsiyadan hisoblanadi` : undefined}>
+          <div className={edit || lead ? undefined : "ds-pair"}>
+            <Field label={lead ? "Taxminiy summa · ixtiyoriy" : "Summa"} error={errors.total} hint={fromSmeta ? `Smetadagi ${initial!.items.length} ta pozitsiyadan hisoblanadi` : undefined}>
               {(a) => <MoneyInput {...a} value={f.total} onChange={(v) => set("total", v)} placeholder="0" readOnly={fromSmeta} />}
             </Field>
-            {!edit && (
+            {!edit && !lead && (
               <Field label="Avans · ixtiyoriy" error={errors["advance.amount"]}>
                 {(a) => <MoneyInput {...a} value={f.advance} onChange={(v) => set("advance", v)} placeholder="0" />}
               </Field>
             )}
           </div>
-          {f.total != null && (
+          {f.total != null && !lead && (
             <p className="ds-due-line" data-zero={balance <= 0 || undefined} aria-live="polite">
               <span>{balance < 0 ? "Ortiqcha" : "Qoldiq"}</span>
               <b>{groupThousands(Math.abs(balance))} soʻm</b>
