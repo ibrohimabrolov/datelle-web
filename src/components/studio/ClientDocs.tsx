@@ -80,7 +80,7 @@ export function SmetaDialog({ order, onClose, onSent }: { order: OrderFull; onCl
   return (
     <Modal title="Smeta" onClose={onClose}>
       <div className="ds-form" style={{ gap: "var(--ds-space-16)" }}>
-        <p className="ds-body ds-secondary">Bir sahifalik PDF: tadbir, summa, toʻlovlar va qoldiq. Mijozga yuborishga tayyor.</p>
+        <p className="ds-body ds-secondary">PDF: pozitsiyalar, summa, toʻlovlar va qoldiq. Mijozga yuborishga tayyor.</p>
         <LangSwitch value={lang} onChange={setLang} />
         <a className="ds-doc-preview" href={`${href}&inline=1`} target="_blank" rel="noreferrer">
           <StudioIcon name="receipt" size={24} />

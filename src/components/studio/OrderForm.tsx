@@ -118,6 +118,7 @@ export function OrderForm({
     return { load, blocked: Boolean(d?.blocked), capacity: m.capacity };
   }, [studioId, month, f.eventDate, initial?.id, monthVersion]);
 
+  const fromSmeta = edit && !!initial?.items.length; // the sum belongs to the smeta lines
   const balance = (f.total ?? 0) - (edit ? (initial?.paid ?? 0) : (f.advance ?? 0));
   const events = CHIP_EVENTS.includes(f.eventType) ? CHIP_EVENTS : [...CHIP_EVENTS, f.eventType];
 
@@ -272,8 +273,8 @@ export function OrderForm({
             Pul
           </h3>
           <div className={edit ? undefined : "ds-pair"}>
-            <Field label="Summa" error={errors.total}>
-              {(a) => <MoneyInput {...a} value={f.total} onChange={(v) => set("total", v)} placeholder="0" />}
+            <Field label="Summa" error={errors.total} hint={fromSmeta ? `Smetadagi ${initial!.items.length} ta pozitsiyadan hisoblanadi` : undefined}>
+              {(a) => <MoneyInput {...a} value={f.total} onChange={(v) => set("total", v)} placeholder="0" readOnly={fromSmeta} />}
             </Field>
             {!edit && (
               <Field label="Avans · ixtiyoriy" error={errors["advance.amount"]}>

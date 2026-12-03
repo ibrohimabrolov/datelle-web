@@ -1732,3 +1732,180 @@ describe("2-bosqich", () => {
     assert.equal(week.json.staff.find((x: { id: string }) => x.id === st.id).linked, false);
   });
 });
+
+/* v1.1 · Smeta → taklif. Server env also needs TELEGRAM_API_BASE=http://127.0.0.1:3199 (mock Bot API). */
+describe("smeta lines & client offer", () => {
+  const owner = new Client();
+  const manager = new Client();
+  const stranger = new Client();
+  const ownerTg = tgId();
+  let orderId = "";
+  const calls: { method: string; body: Record<string, unknown> }[] = [];
+  let mock: import("node:http").Server;
+  const line = (over: Record<string, unknown> = {}) => ({ title: "Kirish arkasi", detail: "Oq va shaftoli", qty: 1, unitPrice: 4_500_000, ...over });
+  const page = (path: string, ua = "Mozilla/5.0 (iPhone) Telegram") => fetch(BASE + path, { headers: { "user-agent": ua }, redirect: "manual" });
+  const accept = (token: string, origin: string | null = BASE) =>
+    fetch(`${BASE}/api/offer/${token}/accept`, { method: "POST", headers: { "content-type": "application/json", ...(origin ? { origin } : {}) }, body: "{}" });
+
+  before(async () => {
+    const http = await import("node:http");
+    mock = http.createServer((req, res) => {
+      const chunks: Buffer[] = [];
+      req.on("data", (c) => chunks.push(c));
+      req.on("end", () => {
+        const raw = Buffer.concat(chunks).toString();
+        calls.push({ method: req.url!.split("/").pop()!, body: raw.startsWith("{") ? JSON.parse(raw) : {} });
+        res.setHeader("content-type", "application/json");
+        res.end(JSON.stringify({ ok: true, result: { message_id: 1 } }));
+      });
+    });
+    await new Promise<void>((r) => mock.listen(3199, "127.0.0.1", r));
+    await pool.query("delete from rate_limits where key like 'offer:%'");
+    await owner.devLogin(ownerTg, "Owner");
+    const studioId = (await owner.req("/api/panel/onboarding", { body: { name: "Gulzor Decor", category: "dekor", dailyCapacity: 3 } })).json.studio.id;
+    const m = (await manager.devLogin(tgId(), "Sardor")).json.user;
+    await pool.query("insert into studio_members (studio_id, user_id, role) values ($1, $2, 'manager')", [studioId, m.id]);
+    await stranger.devLogin(tgId(), "Stranger");
+    await stranger.req("/api/panel/onboarding", { body: { name: "Else", category: "dekor", dailyCapacity: 3 } });
+    const o = await owner.req("/api/panel/orders", {
+      body: { clientName: "Dilnoza Rahimova", clientPhone: "+998901234567", eventDate: "2027-05-23", eventType: "toy", venue: "Navroʻz toʻyxonasi", guests: 250, total: 10_000_000, notes: "Mijoz qizil gul istamaydi" },
+    });
+    orderId = o.json.order.id;
+  });
+  after(() => new Promise<void>((r) => mock.close(() => r())));
+
+  test("lines drive the total; a hand edit of the total is refused while lines exist", async () => {
+    let r = await owner.req(`/api/panel/orders/${orderId}/items`, { body: line() });
+    assert.equal(r.status, 200, JSON.stringify(r.json));
+    assert.equal(r.json.order.total, 4_500_000); // the first line replaces the hand-entered 10 mln
+    r = await manager.req(`/api/panel/orders/${orderId}/items`, { body: line({ title: "Stol kompozitsiyasi", detail: "25 ta stol", qty: 25, unitPrice: 180_000 }) });
+    assert.equal(r.json.order.total, 9_000_000);
+    assert.deepEqual(r.json.order.items.map((i: { title: string }) => i.title), ["Kirish arkasi", "Stol kompozitsiyasi"]);
+    const stol = r.json.order.items[1].id;
+
+    r = await owner.req(`/api/panel/orders/${orderId}/items/${stol}`, { method: "PATCH", body: { qty: 30 } });
+    assert.equal(r.json.order.total, 4_500_000 + 30 * 180_000);
+
+    const hand = await owner.req(`/api/panel/orders/${orderId}`, { method: "PATCH", body: { total: 1 } });
+    assert.equal(hand.status, 422);
+    assert.ok(hand.json.error.fields.total);
+
+    const bad = await owner.req(`/api/panel/orders/${orderId}/items`, { body: line({ title: " ", qty: 0, unitPrice: -5 }) });
+    assert.equal(bad.status, 422);
+    assert.deepEqual(Object.keys(bad.json.error.fields).sort(), ["qty", "title", "unitPrice"]);
+
+    // deleting the last line leaves the sum where it was — the order goes back to a hand-entered total
+    await owner.req(`/api/panel/orders/${orderId}/items/${stol}`, { method: "DELETE", body: {} });
+    const first = (await owner.req(`/api/panel/orders/${orderId}`)).json.order.items[0].id;
+    r = await owner.req(`/api/panel/orders/${orderId}/items/${first}`, { method: "DELETE", body: {} });
+    assert.equal(r.json.order.items.length, 0);
+    assert.equal(r.json.order.total, 4_500_000);
+    assert.equal((await owner.req(`/api/panel/orders/${orderId}`, { method: "PATCH", body: { total: 18_000_000 } })).status, 200);
+
+    const { rows } = await pool.query("select diff from studio_events where entity_id = $1 and action = 'items' order by created_at", [orderId]);
+    assert.deepEqual(rows[0].diff, { op: "add", title: "Kirish arkasi", total: [10_000_000, 4_500_000] });
+    assert.equal(rows.at(-1).diff.op, "delete");
+    assert.equal(rows.at(-1).diff.total, undefined); // the last delete didn't move the total
+  });
+
+  test("avans: validated against the total, kept in history", async () => {
+    const big = await owner.req(`/api/panel/orders/${orderId}`, { method: "PATCH", body: { deposit: 20_000_000 } });
+    assert.equal(big.status, 422);
+    assert.ok(big.json.error.fields.deposit);
+    const ok = await owner.req(`/api/panel/orders/${orderId}`, { method: "PATCH", body: { deposit: 5_000_000 } });
+    assert.equal(ok.json.order.deposit, 5_000_000);
+    const { rows } = await pool.query("select diff from studio_events where entity_id = $1 and action = 'update' order by created_at desc limit 1", [orderId]);
+    assert.deepEqual(rows[0].diff, { deposit: [null, 5_000_000] });
+  });
+
+  test("tenancy and limits: strangers get 404; cancelled orders are frozen", async () => {
+    assert.equal((await stranger.req(`/api/panel/orders/${orderId}/items`, { body: line() })).status, 404);
+    assert.equal((await stranger.req(`/api/panel/orders/${orderId}/offer`, { body: { lang: "uz" } })).status, 404);
+    assert.equal((await owner.req(`/api/panel/orders/${orderId}/items/not-a-uuid`, { method: "DELETE", body: {} })).status, 404);
+    const o = await owner.req("/api/panel/orders", { body: { clientName: "Bekor Mijoz", clientPhone: "+998901112233", eventDate: "2027-06-01", eventType: "toy", total: 1_000_000 } });
+    await owner.req(`/api/panel/orders/${o.json.order.id}/status`, { body: { to: "cancelled" } });
+    assert.equal((await owner.req(`/api/panel/orders/${o.json.order.id}/items`, { body: line() })).status, 409);
+    assert.equal((await owner.req(`/api/panel/orders/${o.json.order.id}/offer`, { body: { lang: "uz" } })).status, 409);
+  });
+
+  test("offer link: one live link, reused; the language switches the path", async () => {
+    for (const it of [line(), line({ title: "Prezidium gullari", detail: null, unitPrice: 3_800_000 })]) await owner.req(`/api/panel/orders/${orderId}/items`, { body: it });
+    const a = await owner.req(`/api/panel/orders/${orderId}/offer`, { body: { lang: "uz" } });
+    assert.equal(a.status, 200, JSON.stringify(a.json));
+    assert.match(a.json.order.offer.url, /\/taklif\/[A-Za-z0-9_-]{22}$/);
+    const b = await manager.req(`/api/panel/orders/${orderId}/offer`, { body: { lang: "uz" } });
+    assert.equal(b.json.order.offer.url, a.json.order.offer.url);
+    const ru = await owner.req(`/api/panel/orders/${orderId}/offer`, { body: { lang: "ru" } });
+    assert.equal(ru.json.order.offer.url, a.json.order.offer.url.replace("/taklif/", "/kp/"));
+    await owner.req(`/api/panel/orders/${orderId}/offer`, { body: { lang: "uz" } });
+    const { rows } = await pool.query("select count(*)::int as n from order_links where order_id = $1", [orderId]);
+    assert.equal(rows[0].n, 1);
+  });
+
+  test("public page: lines, total and avans — never internal notes or phone; views counted, previews not", async () => {
+    const url: string = (await owner.req(`/api/panel/orders/${orderId}`)).json.order.offer.url;
+    const token = url.split("/").pop()!;
+    const r = await page(`/taklif/${token}`);
+    assert.equal(r.status, 200);
+    const html = await r.text();
+    for (const s of ["Toʻyingiz uchun taklif", "Gulzor Decor", "Kirish arkasi", "Prezidium gullari", "8 300 000", "5 000 000", "Qabul qilaman"]) assert.ok(html.includes(s), s);
+    assert.ok(!html.includes("qizil gul"), "internal notes leaked");
+    assert.ok(!html.includes("901234567"), "phone leaked");
+    assert.match(html, /<meta name="robots" content="noindex, nofollow"/);
+    await page(`/taklif/${token}`, "TelegramBot (like TwitterBot)");
+    let o = (await owner.req(`/api/panel/orders/${orderId}`)).json.order;
+    assert.equal(o.offer.views, 1);
+    assert.ok(o.offer.firstViewedAt);
+
+    // opened under the other language's path it still speaks the link's language; junk tokens get a calm "not found"
+    assert.match(await (await page(`/kp/${token}`, "TelegramBot")).text(), /<div class="studio" data-theme="light" lang="uz">[\s\S]*Toʻyingiz uchun taklif/);
+    assert.ok((await (await page("/taklif/AAAAAAAAAAAAAAAAAAAAAA")).text()).includes("Taklif topilmadi"));
+    assert.ok((await (await page("/kp/short")).text()).includes("Предложение не найдено"));
+
+    // accept: same-origin JSON only, then idempotent; the team hears once
+    assert.equal((await accept(token, "https://evil.example")).status, 403);
+    calls.length = 0;
+    const ok = await accept(token);
+    assert.equal(ok.status, 200);
+    const again = await accept(token);
+    assert.equal(again.status, 200);
+    const msgs = calls.filter((c) => c.method === "sendMessage" && c.body.chat_id === ownerTg);
+    assert.equal(msgs.length, 1);
+    assert.match(String(msgs[0].body.text), /Dilnoza Rahimova<\/b> taklifni qabul qildi/);
+    assert.match(String(msgs[0].body.text), /Avans: <b>5 000 000/);
+    assert.match(JSON.stringify(msgs[0].body.reply_markup), new RegExp(`/buyurtmalar/${orderId}`));
+
+    o = (await owner.req(`/api/panel/orders/${orderId}`)).json.order;
+    assert.ok(o.offer.acceptedAt);
+    const after = await (await page(`/taklif/${token}`)).text();
+    assert.ok(after.includes("Taklif qabul qilindi"));
+    const { rows } = await pool.query("select actor_id, diff from studio_events where entity_id = $1 and action = 'offer' and diff->>'op' = 'accept'", [orderId]);
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0].actor_id, null);
+    assert.deepEqual(rows[0].diff, { op: "accept", total: 8_300_000, deposit: 5_000_000 });
+  });
+
+  test("revoke closes the link; a new one is a different token", async () => {
+    const old: string = (await owner.req(`/api/panel/orders/${orderId}`)).json.order.offer.url.split("/").pop();
+    const r = await owner.req(`/api/panel/orders/${orderId}/offer`, { method: "DELETE", body: {} });
+    assert.equal(r.json.order.offer, null);
+    const html = await (await page(`/taklif/${old}`)).text();
+    assert.ok(html.includes("Bu taklif endi amal qilmaydi"));
+    assert.ok(!html.includes("Kirish arkasi"));
+    assert.equal((await accept(old)).status, 409);
+    const fresh = await owner.req(`/api/panel/orders/${orderId}/offer`, { body: { lang: "uz" } });
+    assert.ok(!fresh.json.order.offer.url.endsWith(old));
+    assert.equal(fresh.json.order.offer.acceptedAt, null);
+    assert.equal((await accept("AAAAAAAAAAAAAAAAAAAAAA")).status, 404);
+  });
+
+  test("smeta PDF lists the lines and runs onto a second page when long", async () => {
+    for (let i = 0; i < 40; i++) await owner.req(`/api/panel/orders/${orderId}/items`, { body: line({ title: `Pozitsiya ${i + 1}`, unitPrice: 100_000 }) });
+    const r = await fetch(`${BASE}/api/panel/orders/${orderId}/smeta?lang=ru`, { headers: { cookie: owner.cookie } });
+    assert.equal(r.status, 200);
+    const buf = Buffer.from(await r.arrayBuffer());
+    assert.equal(buf.subarray(0, 5).toString(), "%PDF-");
+    const { PDFDocument } = await import("pdf-lib");
+    assert.ok((await PDFDocument.load(buf)).getPageCount() >= 2, "expected 2+ pages");
+  });
+});

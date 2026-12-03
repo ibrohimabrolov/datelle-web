@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { itemSubtitle, itemsTotal, OFFER_COPY, OFFER_TOKEN_RE, offerDay, offerMessage, offerPath } from "../src/lib/studio/offer";
 import { canBlock, dayStatus, eventTone, freeSlots, monthWeeks, reasonLabel } from "../src/lib/studio/calendar";
 
 test("day status: capacity 1 — any order books the day", () => {
@@ -118,4 +119,39 @@ test("subscription: months clamp to month end; a new period starts after current
   assert.deepEqual(nextPeriod({ endsOn: "2026-11-01" }, { months: 1 }, t), { from: "2026-11-29", to: "2026-12-28" });
   assert.deepEqual(nextPeriod({ endsOn: null }, { days: 7 }, t), { from: "2026-11-29", to: "2026-12-05" });
   assert.deepEqual(nextPeriod({ endsOn: "2026-11-29" }, { months: 12 }, t), { from: "2026-11-30", to: "2027-11-29" });
+});
+
+/* ── client offer (taklif) ── */
+
+test("offer: totals, paths, day labels in both languages", () => {
+  assert.equal(itemsTotal([{ qty: 25, unitPrice: 180_000 }, { qty: 1, unitPrice: 4_500_000 }]), 9_000_000);
+  assert.equal(itemsTotal([]), 0);
+  assert.equal(offerPath("uz", "x".repeat(22)), `/taklif/${"x".repeat(22)}`);
+  assert.equal(offerPath("ru", "x".repeat(22)), `/kp/${"x".repeat(22)}`);
+  assert.ok(OFFER_TOKEN_RE.test("_EDsbsBdI0yX9mKLtnLyTQ"));
+  assert.ok(!OFFER_TOKEN_RE.test("../../etc/passwd/xxxxx"));
+  assert.equal(offerDay("2027-05-23", "uz"), "23-may, yakshanba");
+  assert.equal(offerDay("2027-05-23", "ru"), "23 мая, воскресенье");
+});
+
+test("offer: line subtitle prefers the studio's detail, shows the count only when it matters", () => {
+  const base = { title: "Stol", detail: null, qty: 1, unitPrice: 4_500_000 };
+  assert.equal(itemSubtitle(base, "uz"), "1 dona");
+  assert.equal(itemSubtitle(base, "ru"), "1 шт.");
+  assert.equal(itemSubtitle({ ...base, qty: 25, unitPrice: 180_000 }, "uz"), "25 × 180 000");
+  assert.equal(itemSubtitle({ ...base, detail: "Oq va shaftoli" }, "uz"), "Oq va shaftoli");
+  assert.equal(itemSubtitle({ ...base, detail: "25 ta stol", qty: 25, unitPrice: 180_000 }, "uz"), "25 ta stol · 25 × 180 000");
+});
+
+test("offer: copy reads like the studio wrote it", () => {
+  assert.equal(OFFER_COPY.uz.title("toy"), "Toʻyingiz uchun taklif");
+  assert.equal(OFFER_COPY.uz.title("nomalum"), "Tadbiringiz uchun taklif");
+  assert.match(OFFER_COPY.uz.lead("Dilnoza Rahimova"), /^Dilnoza, /);
+  assert.match(OFFER_COPY.ru.deposit(5_000_000), /аванс 5 000 000 сум/);
+  const uz = offerMessage({ client: "Dilnoza Rahimova", date: "2027-05-23", eventType: "toy", studio: "Gulzor Decor", url: "https://floreal.uz/taklif/abc" }, "uz");
+  assert.match(uz, /^Assalomu alaykum, Dilnoza!\n23-may kungi/);
+  assert.match(uz, /https:\/\/floreal\.uz\/taklif\/abc/);
+  assert.match(uz, /Hurmat bilan, Gulzor Decor$/);
+  const ru = offerMessage({ client: "Камола", date: "2027-01-05", eventType: "toy", studio: "Gulzor", url: "u" }, "ru");
+  assert.match(ru, /^Здравствуйте, Камола!\nНаше предложение на 5 января/);
 });

@@ -293,7 +293,8 @@ export const orders = pgTable(
     guests: integer("guests"),
     clientName: text("client_name").notNull(),
     clientPhone: text("client_phone").notNull(),
-    total: bigint("total", { mode: "number" }).notNull(),
+    total: bigint("total", { mode: "number" }).notNull(), // = sum of order_items while the order has any
+    deposit: bigint("deposit", { mode: "number" }), // avans the studio asks for in the client offer
     status: orderStatus("status").notNull().default("active"),
     notes: text("notes"),
     createdBy: uuid("created_by").notNull().references(() => users.id),
@@ -306,6 +307,56 @@ export const orders = pgTable(
     index("orders_studio_status_idx").on(t.studioId, t.status),
     check("orders_total_nonneg", sql`${t.total} >= 0`),
     check("orders_guests_pos", sql`${t.guests} is null or ${t.guests} > 0`),
+    check("orders_deposit_nonneg", sql`${t.deposit} is null or ${t.deposit} >= 0`),
+  ],
+);
+
+/* Smeta lines. While an order has items, orders.total is their sum (kept in the same transaction). */
+export const orderItems = pgTable(
+  "order_items",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    orderId: uuid("order_id").notNull().references(() => orders.id, { onDelete: "cascade" }),
+    title: text("title").notNull(),
+    detail: text("detail"), // "Oq va shaftoli", "25 ta stol" — shown under the title
+    qty: integer("qty").notNull().default(1),
+    unitPrice: bigint("unit_price", { mode: "number" }).notNull(),
+    position: integer("position").notNull().default(0),
+    createdAt: ts("created_at").notNull().defaultNow(),
+    updatedAt: ts("updated_at").notNull().defaultNow(),
+  },
+  (t) => [
+    index("order_items_order_idx").on(t.orderId, t.position),
+    check("order_items_qty_range", sql`${t.qty} between 1 and 100000`),
+    check("order_items_price_nonneg", sql`${t.unitPrice} >= 0`),
+  ],
+);
+
+/* Public read-only links for people outside the studio: "offer" — the client's proposal page,
+   "crew" — the day-of sheet for hired staff. The token is a 128-bit capability; it is stored as is
+   (not hashed) so the team can copy the same link again — what it opens is already in this database. */
+export const orderLinks = pgTable(
+  "order_links",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    orderId: uuid("order_id").notNull().references(() => orders.id, { onDelete: "cascade" }),
+    kind: text("kind").notNull(), // offer | crew
+    token: text("token").notNull().unique(),
+    lang: text("lang").notNull().default("uz"),
+    createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
+    createdAt: ts("created_at").notNull().defaultNow(),
+    revokedAt: ts("revoked_at"),
+    viewCount: integer("view_count").notNull().default(0),
+    firstViewedAt: ts("first_viewed_at"),
+    lastViewedAt: ts("last_viewed_at"),
+    acceptedAt: ts("accepted_at"),
+    meta: jsonb("meta").$type<Record<string, unknown>>(),
+  },
+  (t) => [
+    // one live link per order and kind
+    uniqueIndex("order_links_live").on(t.orderId, t.kind).where(sql`revoked_at is null`),
+    check("order_links_kind", sql`${t.kind} in ('offer', 'crew')`),
+    check("order_links_lang", sql`${t.lang} in ('uz', 'ru')`),
   ],
 );
 

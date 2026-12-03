@@ -40,6 +40,7 @@ export async function buildSmeta(ctx: StudioCtx, orderId: string, lang: DocLang)
       venue: o.venue,
       guests: o.guests,
       notes: o.notes,
+      items: o.items,
       total: o.total,
       paid: o.paid,
       payments: o.payments.map((p) => ({ paidOn: p.paidOn, method: p.method, amount: p.amount })),
