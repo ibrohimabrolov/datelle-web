@@ -20,4 +20,3 @@ export const phoneSchema = z
     return p;
   });
 
-export const maskPhone = (p: string) => `${p.slice(0, 6)} ${p.slice(6, 9)} ** ${p.slice(11)}`;

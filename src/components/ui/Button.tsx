@@ -1,6 +1,4 @@
-import Link from "next/link";
-import type { ComponentProps, ReactNode } from "react";
-import { Icon, type IconName } from "./Icon";
+import type { ComponentProps } from "react";
 
 /* Button — Figma 145:101. Type: Primary / Secondary / Ghost · Size: Lg 52 / Md 44 / Sm 34 */
 type Variant = "primary" | "secondary" | "ghost";
@@ -19,58 +17,10 @@ const sizes: Record<Size, string> = {
   sm: "h-[34px] px-3 rounded-md text-[13px] leading-4",
 };
 
-type Common = {
-  variant?: Variant;
-  size?: Size;
-  trailingIcon?: IconName;
-  leadingIcon?: IconName;
-  className?: string;
-  children: ReactNode;
-};
-
 export function buttonClass(variant: Variant = "primary", size: Size = "lg", extra = "") {
   return `${base} ${variants[variant]} ${sizes[size]} ${extra}`;
 }
 
-function Inner({ leadingIcon, trailingIcon, size = "lg", children }: Common) {
-  const s = size === "lg" ? 20 : 18;
-  return (
-    <>
-      {leadingIcon && <Icon name={leadingIcon} size={s} />}
-      {children}
-      {trailingIcon && <Icon name={trailingIcon} size={s} />}
-    </>
-  );
-}
-
-export function Button({ variant, size, className, ...p }: Common & Omit<ComponentProps<"button">, "children">) {
-  const { leadingIcon, trailingIcon, children, ...rest } = p;
-  return (
-    <button className={buttonClass(variant, size, className)} {...rest}>
-      <Inner size={size} leadingIcon={leadingIcon} trailingIcon={trailingIcon}>
-        {children}
-      </Inner>
-    </button>
-  );
-}
-
-export function ButtonLink({ variant, size, className, href, ...p }: Common & { href: string }) {
-  return (
-    <Link href={href} className={buttonClass(variant, size, className)}>
-      <Inner size={size} {...p} />
-    </Link>
-  );
-}
-
-/* Text link — Figma 238:98 (Body S Semibold + arrow-right 16) */
-export function TextLink({ href, children, tone = "brand" }: { href: string; children: ReactNode; tone?: "brand" | "white" }) {
-  return (
-    <Link
-      href={href}
-      className={`group inline-flex items-center gap-1.5 py-3 t-body-sb ${tone === "brand" ? "text-brand" : "text-white"}`}
-    >
-      {children}
-      <Icon name="arrowRight" size={16} className="transition-transform duration-200 group-hover:translate-x-0.5" />
-    </Link>
-  );
+export function Button({ variant, size, className, ...rest }: { variant?: Variant; size?: Size } & ComponentProps<"button">) {
+  return <button className={buttonClass(variant, size, className)} {...rest} />;
 }

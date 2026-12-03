@@ -1,8 +1,8 @@
 @import "tailwindcss";
 
 /* ───────────────────────────────────────────────
-   Chaman DS — tokens exported from Figma (Colors / Light)
-   App panels switch to `.theme-app` (Colors / Light · App)
+   Legacy DS (pre-Floreal) — now used only by /admin, /maxfiylik and the 404/error pages.
+   The landing and the panel have their own tokens (src/studio/tokens.css).
    ─────────────────────────────────────────────── */
 :root {
   --bg-primary: #faf8f7;

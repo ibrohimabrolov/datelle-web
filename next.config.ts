@@ -1,9 +1,8 @@
 import type { NextConfig } from "next";
 
-/* The client marketplace (studiyalar, studio pages, zadatok, partner form) is frozen — floreal.uz is the
-   studio landing. Its routes redirect home until MARKETPLACE=on is set at build time; the code stays. */
-const MARKETPLACE = process.env.MARKETPLACE === "on";
-const MARKETPLACE_ROUTES = ["/bozor", "/studiyalar", "/studio/:slug", "/studio/:slug/taklif", "/kirish", "/sorov/:path*", "/bronlarim", "/hamkorlar/:path*", "/hamkorlar", "/kafolat", "/biz-haqimizda", "/yordam", "/oferta"];
+/* The client marketplace was removed on 2026-12-03 (code kept on branch archive/marketplace-v1).
+   Its old URLs still redirect home so shared links don't 404. */
+const OLD_MARKETPLACE_ROUTES = ["/bozor", "/studiyalar", "/studio/:slug", "/studio/:slug/taklif", "/kirish", "/sorov/:path*", "/bronlarim", "/hamkorlar/:path*", "/hamkorlar", "/kafolat", "/biz-haqimizda", "/yordam", "/oferta"];
 
 /* Pages may only be framed by ourselves — except the panel, which Telegram Web opens as a Mini App
    in an iframe. /api is left out: file responses set their own stricter CSP. */
@@ -29,7 +28,8 @@ const nextConfig: NextConfig = {
       // the landing moved from /biznes to the root (2026-11-19) — keep old shared links working
       { source: "/biznes", destination: "/", permanent: true },
       { source: "/ru/biznes", destination: "/ru", permanent: true },
-      ...(MARKETPLACE ? [] : MARKETPLACE_ROUTES.map((source) => ({ source, destination: "/", permanent: false }))),
+      ...OLD_MARKETPLACE_ROUTES.map((source) => ({ source, destination: "/", permanent: false })), // 307: the URLs may be reused later
+      { source: "/admin", destination: "/admin/floreal", permanent: false },
     ];
   },
   /* config options here */

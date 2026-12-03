@@ -33,13 +33,11 @@ export const addDays = (iso: string, n: number) => {
 };
 export const diffDays = (a: string, b: string) => Math.round((toUTC(a).getTime() - toUTC(b).getTime()) / 86_400_000);
 export const weekdayIdx = (iso: string) => (toUTC(iso).getUTCDay() + 6) % 7; // Mon = 0
-export const isWeekend = (iso: string) => weekdayIdx(iso) >= 5;
 export const dayNum = (iso: string) => Number(iso.slice(8, 10));
 export const monthOf = (iso: string) => iso.slice(0, 7); // "2026-11"
 
 export const dayShort = (iso: string) => `${dayNum(iso)}-${MONTHS[Number(iso.slice(5, 7)) - 1]}`;
 export const dayLabel = (iso: string) => `${dayShort(iso)}, ${WD_FULL[weekdayIdx(iso)]}`;
-export const wdShort = (iso: string) => WD_SHORT[weekdayIdx(iso)];
 
 export function monthLabel(ym: string) {
   const [y, m] = ym.split("-").map(Number);
@@ -57,13 +55,3 @@ export function monthDates(ym: string) {
   const days = new Date(Date.UTC(y, m, 0)).getUTCDate();
   return Array.from({ length: days }, (_, i) => `${ym}-${pad(i + 1)}`);
 }
-
-/* Booking window: tomorrow … one year ahead */
-export const BOOKING_MIN_DAYS = 1;
-export const BOOKING_MAX_DAYS = 365;
-export function isBookable(iso: string, today = todayISO()) {
-  const d = diffDays(iso, today);
-  return d >= BOOKING_MIN_DAYS && d <= BOOKING_MAX_DAYS;
-}
-/* Default event date suggested to a new visitor */
-export const defaultDate = (today = todayISO()) => addDays(today, 7);

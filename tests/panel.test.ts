@@ -90,14 +90,6 @@ describe("auth", () => {
     assert.equal(csrf.status, 403);
   });
 
-  test("a panel token never works as a marketplace session", async () => {
-    const c = new Client();
-    await c.devLogin(tgId());
-    const token = c.cookie.split("=")[1];
-    const site = await fetch(`${BASE}/api/me`, { headers: { cookie: `dt_session=${token}` } }).then((r) => r.json());
-    assert.equal(site.user, null);
-  });
-
   test("logout kills the session server-side", async () => {
     const c = new Client();
     await c.devLogin(tgId());
